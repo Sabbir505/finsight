@@ -76,6 +76,14 @@ def cmd_events(_args) -> None:
     conn.close()
 
 
+def cmd_llm_events(args) -> None:
+    from app.services import llm_events
+    conn = db.connect()
+    company_id = get_company(conn)
+    print(json.dumps(llm_events.extract_llm_events(conn, company_id, args.limit), indent=2))
+    conn.close()
+
+
 def cmd_statements(_args) -> None:
     from app.services import statements
     conn = db.connect()
@@ -118,6 +126,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("ingest", help="ingest filings from the manifest").set_defaults(func=cmd_ingest)
     sub.add_parser("extract", help="extract annual financial metrics from XBRL").set_defaults(func=cmd_extract)
     sub.add_parser("events", help="detect financial events and relationships").set_defaults(func=cmd_events)
+    llm_events = sub.add_parser("llm-events", help="extract qualitative events with SubQ (quote-validated)")
+    llm_events.add_argument("--limit", type=int, default=3, help="number of 10-Ks to process")
+    llm_events.set_defaults(func=cmd_llm_events)
     sub.add_parser("statements", help="extract management statements from MD&A").set_defaults(func=cmd_statements)
     sub.add_parser("segments", help="extract segment revenue from 10-K tables").set_defaults(func=cmd_segments)
 

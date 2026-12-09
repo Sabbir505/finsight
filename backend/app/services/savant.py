@@ -137,6 +137,12 @@ def structured_call(
     """
     raw = call(prompt, instructions=instructions, timeout=timeout,
                max_output_tokens=max_output_tokens)
+    if raw.get("status") == "incomplete":
+        reason = (raw.get("incomplete_details") or {}).get("reason", "unknown")
+        raise SavantFormatError(
+            f"model response was incomplete ({reason}); the response was truncated",
+            raw_text=extract_text(raw),
+        )
     text = extract_text(raw)
     try:
         return parse_json_response(text), raw, text
