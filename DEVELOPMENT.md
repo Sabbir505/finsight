@@ -18,6 +18,8 @@ Updated: 2026-12-10
 - [x] REST API: overview, financials, events, statements, documents (list/detail/pages/search/upload/file), investigations (create/list/detail), PDF report export.
 - [x] Frontend: Overview, Financial history, Events, Investigations workspace, Documents + viewer, Research reports, Settings - dark professional workspace.
 - [x] Backend test suite: 41 tests passing (`python -m pytest -q`).
+- [x] First successful long-context investigation (real SubQ API, 100k budget): 90,926 input / 22,285 output tokens (API-measured), all 15 documents and 15 reporting periods supplied, 25 claims -> 19 verified, 6 unverifiable, 0 unsupported. PDF report exported (`data/reports/investigation_2.pdf`).
+- [x] Browser smoke test (Playwright): all 8 pages render with no console errors; document search and investigation detail verified.
 
 ## In progress / next
 

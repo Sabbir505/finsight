@@ -128,3 +128,5 @@ Covers deterministic calculations (zero divisors, negative values, missing data)
 ## Known limitations
 
 See `DEVELOPMENT.md` for the living status. Highlights: annual filings only (quarterly YTD transformation not implemented), segment revenue extraction is not automated yet, event relationships are deterministic heuristics, and the normalized PDF rendition is what page references point at for SEC HTML filings (the original SEC document is linked as the source URL).
+
+Context limit: the SubQ API does not publish a context length. A 100,000-token budget run has been verified end to end (90,926 input tokens measured by the API); a 400,000-token attempt ended with a server-side disconnect. Use `--budget` to probe conservatively.
