@@ -1,0 +1,46 @@
+[
+  {
+    "scenario": "D",
+    "name": "Multi-Document Synthesis",
+    "test": "Produce unified analysis from multiple filings.",
+    "investigation_id": 9,
+    "error": null,
+    "elapsed_s": 140.8,
+    "input_tokens": 31437,
+    "output_tokens": 15864,
+    "token_source": "api",
+    "document_count": 14,
+    "context_budget": 30000,
+    "evidence_summary": {
+      "verified": 10,
+      "unverifiable": 7,
+      "unsupported": 0,
+      "contradictory": 0,
+      "claims": 17,
+      "unsupported_claims": []
+    },
+    "reporting_periods": "[2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2024, 2025, 2026]"
+  },
+  {
+    "scenario": "E",
+    "name": "Event Reconstruction",
+    "test": "Reconstruct a chronological sequence of events with evidence-supported relationships.",
+    "investigation_id": 10,
+    "error": null,
+    "elapsed_s": 94.6,
+    "input_tokens": 30537,
+    "output_tokens": 11390,
+    "token_source": "api",
+    "document_count": 13,
+    "context_budget": 30000,
+    "evidence_summary": {
+      "verified": 15,
+      "unverifiable": 3,
+      "unsupported": 0,
+      "contradictory": 0,
+      "claims": 18,
+      "unsupported_claims": []
+    },
+    "reporting_periods": "[2012, 2013, 2014, 2015, 2016, 2018, 2019, 2020, 2021, 2022, 2024, 2025, 2026]"
+  }
+]

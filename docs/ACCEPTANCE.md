@@ -50,7 +50,7 @@ Status as of 2026-12-10.
 
 | Criterion | Status | Evidence |
 | --- | --- | --- |
-| Five benchmark scenarios available | Done (runner) | `scripts/run_benchmarks.py` scenarios A-E; results in `benchmarks/` as runs complete |
+| Five benchmark scenarios available | Done | All five scenarios A-E completed via `scripts/run_benchmarks.py`; results in `benchmarks/` and `DEVELOPMENT.md` |
 | At least one full long-context investigation demonstrated | Done | Investigation #2 (100k budget, 15 documents, all periods) |
 | Demo video recorded | Not done | Requires the user's recording; outlined in README |
 | GitHub repository contains setup instructions | Partially | Local git repo + README; no remote configured |

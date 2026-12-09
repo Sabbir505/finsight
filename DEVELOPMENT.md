@@ -21,6 +21,7 @@ Updated: 2026-12-10
 - [x] First successful long-context investigation (real SubQ API, 100k budget): 90,926 input / 22,285 output tokens (API-measured), all 15 documents and 15 reporting periods supplied, 25 claims -> 19 verified, 6 unverifiable, 0 unsupported. PDF report exported (`data/reports/investigation_2.pdf`).
 - [x] Browser smoke test (Playwright): all 8 pages render with no console errors; document search and investigation detail verified.
 - [x] Benchmark scenarios A (Historical Recall) and C (Contradiction Detection) completed with real API runs and recorded metrics; B/D/E re-run in progress after raising the output cap.
+- [x] All five benchmark scenarios (A-E) completed successfully with real API runs; metrics recorded in `benchmarks/` and `DEVELOPMENT.md`.
 
 ## In progress / next
 
@@ -64,8 +65,10 @@ Runner: `scripts/run_benchmarks.py` (scenarios A-E from the PRD), results in `be
 | A - Historical Recall | OK | 57,955 / 2,555 | 15 | 21.5s | 3 verified, 0 unsupported |
 | B - Cross-Year Reasoning | OK (retry) | 57,035 / 12,520 | 15 | 251.6s | 12 verified, 2 unverifiable, 0 unsupported |
 | C - Contradiction Detection | OK | 57,007 / 15,429 | 15 | 278.4s | 3 verified, 5 unverifiable, 0 unsupported |
-| D - Multi-Document Synthesis | retry at 30k budget | - | - | first attempt disconnected at 1027s | - |
-| E - Event Reconstruction | retry at 30k budget | - | - | first attempt disconnected at 1027s | - |
+| D - Multi-Document Synthesis | OK (30k budget) | 31,437 / 15,864 | 14 | 140.8s | 10 verified, 7 unverifiable, 0 unsupported |
+| E - Event Reconstruction | OK (30k budget) | 30,537 / 11,390 | 13 | 94.6s | 15 verified, 3 unverifiable, 0 unsupported |
+
+All five scenarios completed with zero unsupported claims. D and E were first attempted at a 60k budget; both were disconnected by the server after ~1027s (likely a ~1000s request timeout) and succeeded at a 30k budget in 95-141s. At the smaller budget the assembler supplied 13-14 of the 15 documents - the excluded ones are recorded per run, never silently dropped.
 
 Note: B's first attempt was truncated by the API output cap. FinSight detected the incomplete
 response and recorded it as a failure instead of accepting partial output; the cap was raised
