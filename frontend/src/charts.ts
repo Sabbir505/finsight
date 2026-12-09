@@ -138,4 +138,25 @@ export function eventsByYearOption(years: number[], counts: number[]): EChartsOp
   };
 }
 
+export function stackedSegmentOption(
+  years: number[],
+  series: { name: string; values: (number | null)[] }[],
+): EChartsOption {
+  const palette = [BRASS, UP, INFO, DOWN, "#8f7bb0", "#a89a72", "#5f8f9e"];
+  return {
+    ...base,
+    ...axis(years),
+    tooltip: { ...base.tooltip, trigger: "axis", valueFormatter: (v) => `$${Number(v).toFixed(1)}B` },
+    series: series.map((s, index) => ({
+      name: s.name,
+      type: "bar" as const,
+      stack: "segments",
+      data: s.values.map((v) => (v === null ? null : v / 1e9)),
+      itemStyle: { color: palette[index % palette.length] },
+      barMaxWidth: 30,
+    })),
+    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, formatter: (v: number) => `$${v}B` } },
+  };
+}
+
 export const COLORS = { BRASS, UP, DOWN, INFO };

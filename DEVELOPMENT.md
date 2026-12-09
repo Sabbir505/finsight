@@ -8,6 +8,7 @@ Updated: 2026-12-10
 - [x] SEC EDGAR acquisition: 15 NVIDIA 10-Ks (FY2012-FY2026) + XBRL company facts, with fair-access User-Agent and throttling.
 - [x] Document ingestion: HTML -> ordered text blocks -> paginated PDF rendition; page-level text + section headings stored; dedupe by SHA-256; manual PDF upload supported.
 - [x] Structured extraction: ~300 annual metrics across 15 years from XBRL; page attribution to the source 10-K (280/297 attributed; the rest honestly recorded without a page).
+- [x] Segment revenue extraction from 10-K tables, sum-validated against total revenue (7 of 15 filings have a machine-parseable segment table; the rest are recorded as missing).
 - [x] Event intelligence: 55 deterministic events + 58 relationships (temporal and explicitly-labelled "possible cause" links).
 - [x] Management statements: 92 forward-looking sentences from MD&A with page references.
 - [x] SubQ Savant client: `/responses` endpoint, retries, JSON repair, usage extraction. Verified against the live API.
@@ -21,7 +22,7 @@ Updated: 2026-12-10
 ## In progress / next
 
 - [ ] Quarterly filings (10-Q): YTD -> discrete-quarter transformation (deliberately deferred; PRD says add after the annual pipeline works reliably).
-- [ ] Segment revenue extraction from 10-K tables (regex + table validation against total revenue).
+- [ ] Segment revenue for the 8 older filings where no machine-parseable segment table was found (recorded as missing, never guessed).
 - [ ] LLM-assisted qualitative event extraction (product launches, acquisitions, regulatory) with quote validation.
 - [ ] Management statement outcome evaluation (fulfilled / delayed / contradicted) as a persisted field.
 - [ ] Run all five benchmark scenarios and record results (runner: `scripts/run_benchmarks.py`).

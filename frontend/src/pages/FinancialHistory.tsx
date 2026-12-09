@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, num, pct, usd } from "../api";
-import { barOption, marginOption, revenueOption } from "../charts";
+import { barOption, marginOption, revenueOption, stackedSegmentOption } from "../charts";
 import { Chart } from "../components/Chart";
 import { Empty, ErrorState, Loading, PageHeader, Section, SourceLink } from "../components/UI";
 import type { Financials } from "../types";
@@ -49,6 +49,14 @@ export function FinancialHistory() {
     tableMetrics.map((m) => [m, new Map((data.series[m] ?? []).map((r) => [r.fiscal_year, r]))]),
   );
 
+  const segmentNames = Object.keys(data.series)
+    .filter((name) => name.startsWith("segment_revenue:"))
+    .map((name) => name.replace("segment_revenue:", ""))
+    .sort();
+  const segmentYears = [...new Set(
+    segmentNames.flatMap((name) => (data.series[`segment_revenue:${name}`] ?? []).map((r) => r.fiscal_year)),
+  )].sort();
+
   return (
     <div>
       <PageHeader
@@ -90,6 +98,22 @@ export function FinancialHistory() {
             option={barOption(years, years.map((y) => derivedByYear.get(y)?.free_cash_flow ?? null), "Free cash flow")} />
         </Section>
       </div>
+
+      {segmentNames.length > 0 && (
+        <Section title="Segment revenue" aside="from 10-K segment tables, validated against total revenue">
+          <Chart height={260} ariaLabel="Segment revenue chart"
+            option={stackedSegmentOption(
+              segmentYears,
+              segmentNames.map((name) => {
+                const byYear = new Map((data.series[`segment_revenue:${name}`] ?? []).map((r) => [r.fiscal_year, r.value]));
+                return { name, values: segmentYears.map((y) => byYear.get(y) ?? null) };
+              }),
+            )} />
+          <p className="mt-2 text-xs text-faint">
+            Only fiscal years whose segment table sums to the reported total revenue are shown; other years are recorded as missing.
+          </p>
+        </Section>
+      )}
 
       <Section title="Annual statement" aside="page badges open the source 10-K">
         {years.length === 0 ? (
