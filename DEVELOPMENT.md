@@ -1,0 +1,56 @@
+# FinSight - Development Status
+
+Updated: 2026-12-10
+
+## Completed
+
+- [x] Project scaffold: backend (FastAPI), frontend (React + TS + Tailwind + ECharts), SQLite schema with all PRD-required tables + FTS5.
+- [x] SEC EDGAR acquisition: 15 NVIDIA 10-Ks (FY2012-FY2026) + XBRL company facts, with fair-access User-Agent and throttling.
+- [x] Document ingestion: HTML -> ordered text blocks -> paginated PDF rendition; page-level text + section headings stored; dedupe by SHA-256; manual PDF upload supported.
+- [x] Structured extraction: ~300 annual metrics across 15 years from XBRL; page attribution to the source 10-K (280/297 attributed; the rest honestly recorded without a page).
+- [x] Event intelligence: 55 deterministic events + 58 relationships (temporal and explicitly-labelled "possible cause" links).
+- [x] Management statements: 92 forward-looking sentences from MD&A with page references.
+- [x] SubQ Savant client: `/responses` endpoint, retries, JSON repair, usage extraction. Verified against the live API.
+- [x] Context assembly: three-level strategy (digests -> ranked pages -> evidence ids), configurable budget (400k default), exact record of supplied/excluded sources.
+- [x] Investigation orchestration: async API runs, schema validation with coercion warnings, deterministic calculation records, claim-level evidence validation.
+- [x] Evidence validation: verified / unverifiable / unsupported classification with numeric matching against cited sources and calculation values.
+- [x] REST API: overview, financials, events, statements, documents (list/detail/pages/search/upload/file), investigations (create/list/detail), PDF report export.
+- [x] Frontend: Overview, Financial history, Events, Investigations workspace, Documents + viewer, Research reports, Settings - dark professional workspace.
+- [x] Backend test suite: 41 tests passing (`python -m pytest -q`).
+
+## In progress / next
+
+- [ ] Quarterly filings (10-Q): YTD -> discrete-quarter transformation (deliberately deferred; PRD says add after the annual pipeline works reliably).
+- [ ] Segment revenue extraction from 10-K tables (regex + table validation against total revenue).
+- [ ] LLM-assisted qualitative event extraction (product launches, acquisitions, regulatory) with quote validation.
+- [ ] Management statement outcome evaluation (fulfilled / delayed / contradicted) as a persisted field.
+- [ ] Run all five benchmark scenarios and record results (runner: `scripts/run_benchmarks.py`).
+- [ ] Demo video recording and competition submission.
+
+## Known issues / limitations
+
+- Page references for SEC HTML filings point at FinSight's normalized PDF rendition (stable pagination of the exact filing text); the original SEC document is linked as `source_url`. Page numbers do not correspond to a paper original because SEC HTML filings have none.
+- The SubQ API does not publish context length metadata (`GET /models` returns ids only), so the budget is configurable and API-side limits are surfaced as recorded errors if exceeded.
+- Event relationships are deterministic heuristics; causation is never asserted (low-confidence "possible_cause" only).
+- Frontend bundle includes the full ECharts import (~470 kB gzipped); acceptable for a local workspace, code splitting is a later optimisation.
+
+## Architecture (current)
+
+- SQLite (WAL) with 15 tables, FTS5 over document pages.
+- Backend services are modular (`app/services/*`), API routers under `app/api/*`.
+- Investigations run in FastAPI background tasks; status is persisted in `investigations` and `context_runs`.
+
+## Data coverage
+
+- Documents: 15 annual reports (10-K), FY2012-FY2026, 1,652 pages. No missing years in that range.
+- Financial metrics: 297 records (20 metric families), all pointing at a source document.
+- Events: 55; relationships: 58; management statements: 92.
+
+## API integration status
+
+- Model: `subq-savant-1.4` via `https://api.subq.ai/v1/responses` - verified working (live call returned usage: input_tokens/output_tokens).
+- Key handling: backend environment only.
+
+## Benchmark results
+
+- Pending: see `benchmarks/` after running `scripts/run_benchmarks.py`.

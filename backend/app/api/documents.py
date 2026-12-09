@@ -1,0 +1,103 @@
+"""Document explorer, page viewer, full-text search and upload."""
+
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+
+from ..db import row_to_dict
+from ..services import documents as document_service
+from .deps import get_company, get_conn
+
+router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+
+@router.get("")
+def list_documents(conn: sqlite3.Connection = Depends(get_conn),
+                   company: sqlite3.Row = Depends(get_company)) -> list[dict]:
+    rows = conn.execute(
+        "SELECT id, title, document_type, fiscal_year, fiscal_period, publication_date, "
+        "source_url, page_count, accession_number, amendment, extraction_status, created_at "
+        "FROM documents WHERE company_id = ? ORDER BY fiscal_year DESC, id DESC",
+        (company["id"],)).fetchall()
+    return [row_to_dict(r) for r in rows]
+
+
+@router.get("/search")
+def search(q: str, limit: int = 20, conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+    if not q.strip():
+        return []
+    try:
+        return [row_to_dict(r) for r in document_service.search_pages(conn, q, limit)]
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(status_code=400, detail=f"invalid search query: {exc}") from exc
+
+
+@router.get("/{document_id}")
+def get_document(document_id: int, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    row = conn.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    pages = conn.execute(
+        "SELECT page_number, section_heading, LENGTH(extracted_text) AS text_length "
+        "FROM document_pages WHERE document_id = ? ORDER BY page_number", (document_id,)).fetchall()
+    data = row_to_dict(row)
+    data["pages"] = [row_to_dict(p) for p in pages]
+    return data
+
+
+@router.get("/{document_id}/pages/{page_number}")
+def get_page(document_id: int, page_number: int,
+             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    row = document_service.find_page(document_id, page_number, conn)
+    if row is None:
+        raise HTTPException(status_code=404, detail="page not found")
+    return row_to_dict(row)
+
+
+@router.get("/{document_id}/file")
+def get_document_file(document_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    row = conn.execute("SELECT local_path FROM documents WHERE id = ?", (document_id,)).fetchone()
+    if row is None or not row["local_path"] or not Path(row["local_path"]).exists():
+        raise HTTPException(status_code=404, detail="document file not available")
+    return FileResponse(row["local_path"], media_type="application/pdf",
+                        filename=Path(row["local_path"]).name)
+
+
+@router.post("/upload")
+async def upload_document(
+    file: UploadFile = File(...),
+    title: str = Form("Uploaded document"),
+    fiscal_year: int | None = Form(None),
+    document_type: str = Form("upload"),
+    conn: sqlite3.Connection = Depends(get_conn),
+    company: sqlite3.Row = Depends(get_company),
+) -> dict:
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="only PDF uploads are supported")
+    payload = await file.read()
+    if len(payload) > 200 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="file too large (max 200 MB)")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+        tmp.write(payload)
+        tmp_path = Path(tmp.name)
+    try:
+        document_id, status = document_service.ingest_pdf(
+            conn, company["id"], tmp_path, title=title,
+            document_type=document_type, fiscal_year=fiscal_year,
+        )
+        if document_id is None:
+            raise HTTPException(status_code=422, detail=f"upload rejected: {status}")
+        # move the file into the filings directory for persistence
+        from .. import config
+        dest = config.FILINGS_DIR / f"upload_{document_id}.pdf"
+        dest.write_bytes(payload)
+        conn.execute("UPDATE documents SET local_path = ? WHERE id = ?", (str(dest), document_id))
+        conn.commit()
+        return {"document_id": document_id, "status": status}
+    finally:
+        tmp_path.unlink(missing_ok=True)

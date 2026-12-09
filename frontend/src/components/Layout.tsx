@@ -1,0 +1,105 @@
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { api } from "../api";
+import type { OverviewData, SettingsData } from "../types";
+
+const NAV = [
+  { to: "/", label: "Overview", end: true },
+  { to: "/financials", label: "Financial history" },
+  { to: "/events", label: "Events" },
+  { to: "/investigations", label: "Investigations" },
+  { to: "/documents", label: "Documents" },
+  { to: "/reports", label: "Research reports" },
+  { to: "/settings", label: "Settings" },
+];
+
+function Icon({ name }: { name: string }) {
+  const paths: Record<string, string> = {
+    "/": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    "/financials": "M3 17l5-6 4 3 6-8M3 21h18",
+    "/events": "M12 3v18M12 7h6M12 12h9M12 17h4",
+    "/investigations": "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 21 21",
+    "/documents": "M6 2h8l5 5v15H6zM14 2v6h5M9 13h7M9 17h7",
+    "/reports": "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
+    "/settings": "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4",
+  };
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+      className="shrink-0">
+      <path d={paths[name] ?? paths["/"]} />
+    </svg>
+  );
+}
+
+export function Layout() {
+  const location = useLocation();
+  const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [settings, setSettings] = useState<SettingsData | null>(null);
+
+  useEffect(() => {
+    api<OverviewData>("/overview").then(setOverview).catch(() => setOverview(null));
+    api<SettingsData>("/settings").then(setSettings).catch(() => setSettings(null));
+  }, []);
+
+  const active = [...NAV].reverse().find((item) =>
+    item.end ? location.pathname === item.to : location.pathname.startsWith(item.to) && item.to !== "/"
+  ) ?? NAV[0];
+
+  return (
+    <div className="flex h-full">
+      <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-panel">
+        <div className="px-5 pt-5 pb-4">
+          <div className="font-serif text-[19px] tracking-tight text-ink">
+            Fin<span className="italic text-brass">Sight</span>
+          </div>
+          <div className="mt-1 text-[11px] text-faint">
+            {overview ? `${overview.company.ticker} · ${overview.company.exchange ?? "NASDAQ"}` : "NVIDIA · NVDA"}
+          </div>
+        </div>
+        <nav className="flex-1 px-2" aria-label="Main navigation">
+          {NAV.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end}
+              className={({ isActive }) =>
+                `mb-0.5 flex items-center gap-2.5 rounded-sm border-l-2 px-3 py-1.5 text-[13px] transition-colors ${
+                  isActive
+                    ? "border-brass bg-panel2 text-ink"
+                    : "border-transparent text-muted hover:bg-panel2/60 hover:text-ink"
+                }`}>
+              <Icon name={item.to} />
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="border-t border-line px-5 py-3 text-[11px] leading-5 text-faint">
+          <div>{settings?.model ?? "subq-savant-1.4"}</div>
+          <div>{(settings?.context_budget ?? 400000).toLocaleString()} token budget</div>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-6">
+          <div className="text-[13px] text-muted">{active.label}</div>
+          <div className="flex items-center gap-4 text-[11px] text-faint">
+            {overview && (
+              <span className="num">
+                FY{overview.coverage.first_year}–FY{overview.coverage.last_year}
+                {overview.coverage.missing_periods.length > 0 &&
+                  ` · ${overview.coverage.missing_periods.length} missing`}
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-up" aria-hidden="true" />
+              Savant connected
+            </span>
+          </div>
+        </header>
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div key={location.pathname} className="page-in mx-auto max-w-[1400px] px-6 py-6 pb-16">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

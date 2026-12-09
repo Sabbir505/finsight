@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+
+# Data (large SEC filings, database, generated reports)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Uploads / temp
+uploads/
+*.pdf
+!frontend/public/**/*.pdf
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
