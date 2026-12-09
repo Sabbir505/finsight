@@ -226,7 +226,7 @@ def run_investigation(conn: sqlite3.Connection, investigation_id: int,
         response_start = time.time()
         try:
             parsed, raw, text = savant.structured_call(
-                prompt, instructions=SYSTEM_PROMPT, timeout=900, max_output_tokens=16000)
+                prompt, instructions=SYSTEM_PROMPT, timeout=900, max_output_tokens=32000)
         except savant.SavantError as exc:
             raw_text = getattr(exc, "raw_text", None)
             if raw_text:

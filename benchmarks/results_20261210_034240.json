@@ -1,0 +1,60 @@
+[
+  {
+    "scenario": "A",
+    "name": "Historical Recall",
+    "test": "Ask about information located in different years and documents.",
+    "investigation_id": 3,
+    "error": null,
+    "elapsed_s": 21.5,
+    "input_tokens": 57955,
+    "output_tokens": 2555,
+    "token_source": "api",
+    "document_count": 15,
+    "context_budget": 60000,
+    "evidence_summary": {
+      "verified": 3,
+      "unverifiable": 0,
+      "unsupported": 0,
+      "contradictory": 0,
+      "claims": 3,
+      "unsupported_claims": []
+    },
+    "reporting_periods": "[2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]"
+  },
+  {
+    "scenario": "B",
+    "name": "Cross-Year Reasoning",
+    "test": "Connect a historical management statement to financial outcomes in later periods.",
+    "investigation_id": 4,
+    "error": "model response was incomplete (max_output_tokens); the response was truncated",
+    "elapsed_s": 183.6,
+    "input_tokens": null,
+    "output_tokens": null,
+    "token_source": "estimated",
+    "document_count": 15,
+    "context_budget": 60000,
+    "evidence_summary": null
+  },
+  {
+    "scenario": "C",
+    "name": "Contradiction Detection",
+    "test": "Identify differences between expectations, disclosed risks, and actual results.",
+    "investigation_id": 5,
+    "error": null,
+    "elapsed_s": 278.4,
+    "input_tokens": 57007,
+    "output_tokens": 15429,
+    "token_source": "api",
+    "document_count": 15,
+    "context_budget": 60000,
+    "evidence_summary": {
+      "verified": 3,
+      "unverifiable": 5,
+      "unsupported": 0,
+      "contradictory": 0,
+      "claims": 8,
+      "unsupported_claims": []
+    },
+    "reporting_periods": "[2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]"
+  }
+]

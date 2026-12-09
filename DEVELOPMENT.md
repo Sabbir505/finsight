@@ -20,6 +20,7 @@ Updated: 2026-12-10
 - [x] Backend test suite: 41 tests passing (`python -m pytest -q`).
 - [x] First successful long-context investigation (real SubQ API, 100k budget): 90,926 input / 22,285 output tokens (API-measured), all 15 documents and 15 reporting periods supplied, 25 claims -> 19 verified, 6 unverifiable, 0 unsupported. PDF report exported (`data/reports/investigation_2.pdf`).
 - [x] Browser smoke test (Playwright): all 8 pages render with no console errors; document search and investigation detail verified.
+- [x] Benchmark scenarios A (Historical Recall) and C (Contradiction Detection) completed with real API runs and recorded metrics; B/D/E re-run in progress after raising the output cap.
 
 ## In progress / next
 
@@ -33,7 +34,7 @@ Updated: 2026-12-10
 ## Known issues / limitations
 
 - Page references for SEC HTML filings point at FinSight's normalized PDF rendition (stable pagination of the exact filing text); the original SEC document is linked as `source_url`. Page numbers do not correspond to a paper original because SEC HTML filings have none.
-- The SubQ API does not publish context length metadata (`GET /models` returns ids only), so the budget is configurable and API-side limits are surfaced as recorded errors if exceeded.
+- The SubQ API does not publish context length metadata (`GET /models` returns ids only), so the budget is configurable and API-side limits are surfaced as recorded errors if exceeded. Observed: requests surviving ~970s completed, while requests near ~1030s were disconnected by the server - likely a ~1000s request timeout, so very large contexts may only be practical when the response is fast.
 - Event relationships are deterministic heuristics; causation is never asserted (low-confidence "possible_cause" only).
 - Frontend bundle includes the full ECharts import (~470 kB gzipped); acceptable for a local workspace, code splitting is a later optimisation.
 
@@ -56,4 +57,16 @@ Updated: 2026-12-10
 
 ## Benchmark results
 
-- Pending: see `benchmarks/` after running `scripts/run_benchmarks.py`.
+Runner: `scripts/run_benchmarks.py` (scenarios A-E from the PRD), results in `benchmarks/`.
+
+| Scenario | Status | Input/Output tokens (API) | Docs | Elapsed | Claim validation |
+| --- | --- | --- | --- | --- | --- |
+| A - Historical Recall | OK | 57,955 / 2,555 | 15 | 21.5s | 3 verified, 0 unsupported |
+| B - Cross-Year Reasoning | OK (retry) | 57,035 / 12,520 | 15 | 251.6s | 12 verified, 2 unverifiable, 0 unsupported |
+| C - Contradiction Detection | OK | 57,007 / 15,429 | 15 | 278.4s | 3 verified, 5 unverifiable, 0 unsupported |
+| D - Multi-Document Synthesis | retry at 30k budget | - | - | first attempt disconnected at 1027s | - |
+| E - Event Reconstruction | retry at 30k budget | - | - | first attempt disconnected at 1027s | - |
+
+Note: B's first attempt was truncated by the API output cap. FinSight detected the incomplete
+response and recorded it as a failure instead of accepting partial output; the cap was raised
+from 16k to 32k output tokens and the scenario re-run.
