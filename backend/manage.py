@@ -5,6 +5,7 @@ Usage (from the repository root):
     python backend/manage.py add-company --name "Advanced Micro Devices" --ticker AMD --cik 0000002488
     python backend/manage.py ingest
     python backend/manage.py extract
+    python backend/manage.py quarterly
     python backend/manage.py events
     python backend/manage.py statements
     python backend/manage.py segments
@@ -116,6 +117,20 @@ def cmd_extract(_args) -> None:
     conn.close()
 
 
+def cmd_quarterly(_args) -> None:
+    from app.services import extraction
+    conn = db.connect()
+    companies = conn.execute("SELECT * FROM companies ORDER BY id").fetchall()
+    for company in companies:
+        facts_path = _facts_path(conn, company)
+        if facts_path is None:
+            print(f"{company['ticker']}: no company facts file, skipped")
+            continue
+        result = extraction.extract_quarterly_metrics(conn, company["id"], facts_path)
+        print(f"{company['ticker']}: " + json.dumps(result))
+    conn.close()
+
+
 def cmd_events(_args) -> None:
     from app.services import events
     conn = db.connect()
@@ -190,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     add.set_defaults(func=cmd_add_company)
     sub.add_parser("ingest", help="ingest filings from all manifests").set_defaults(func=cmd_ingest)
     sub.add_parser("extract", help="extract annual financial metrics from XBRL").set_defaults(func=cmd_extract)
+    sub.add_parser("quarterly", help="extract 10-Q YTD and discrete quarterly metrics").set_defaults(func=cmd_quarterly)
     sub.add_parser("events", help="detect financial events and relationships").set_defaults(func=cmd_events)
     llm_events = sub.add_parser("llm-events", help="extract qualitative events with SubQ (quote-validated)")
     llm_events.add_argument("--limit", type=int, default=3, help="number of 10-Ks to process")

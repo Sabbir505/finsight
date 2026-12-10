@@ -66,6 +66,41 @@ def financials(conn: sqlite3.Connection = Depends(get_conn),
     }
 
 
+@router.get("/financials/quarterly")
+def quarterly_financials(conn: sqlite3.Connection = Depends(get_conn),
+                         company: sqlite3.Row = Depends(get_company),
+                         metric: str = "revenue") -> dict:
+    """Quarterly series for one metric, with the reporting basis explicit.
+
+    ``Q1_YTD``..``Q3_YTD`` are the 10-Q figures as filed (year-to-date);
+    ``Q1``..``Q4`` are discrete quarters derived from them. ``reporting_basis``
+    on every point says which is which, so the two are never mixed silently.
+    """
+    periods = ("Q1", "Q1_YTD", "Q2", "Q2_YTD", "Q3", "Q3_YTD", "Q4")
+    period_rank = {period: rank for rank, period in enumerate(periods)}
+    placeholders = ",".join("?" for _ in periods)
+    rows = conn.execute(
+        f"SELECT fiscal_year, fiscal_period, value, reporting_basis, source_page, period_end "
+        f"FROM financial_metrics WHERE company_id = ? AND metric_name = ? "
+        f"AND fiscal_period IN ({placeholders})",
+        (company["id"], metric, *periods),
+    ).fetchall()
+    ordered = sorted(rows, key=lambda row: (row["period_end"] or "",
+                                            period_rank.get(row["fiscal_period"], 99)))
+    points = [{
+        "fiscal_year": row["fiscal_year"],
+        "fiscal_period": row["fiscal_period"],
+        "value": row["value"],
+        "reporting_basis": row["reporting_basis"],
+        "source_page": row["source_page"],
+    } for row in ordered]
+    return {
+        "metric": metric,
+        "company": {"id": company["id"], "ticker": company["ticker"], "name": company["name"]},
+        "points": points,
+    }
+
+
 @router.get("/events")
 def list_events(conn: sqlite3.Connection = Depends(get_conn),
                 company: sqlite3.Row = Depends(get_company),
