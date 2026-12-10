@@ -7,6 +7,7 @@ Pipeline (PRD section 4.6):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -84,10 +85,15 @@ _ROUTE_PATTERNS = [
 
 PLAN_SYSTEM_PROMPT = """You are SubQ Savant, the planning stage of a FinSight investigation.
 Decompose the research question into 3-6 concrete sub-questions that the report pass must answer.
-Use the supplied context to judge what is actually answerable and never invent figures.
-Return ONE JSON object and nothing else: {"sub_questions": ["..."]}"""
+For broad questions also map each sub-question to the fiscal years it needs, so no year is silently
+skipped. Use the supplied context to judge what is actually answerable and never invent figures.
+Return ONE JSON object and nothing else:
+{"sub_questions": ["..."], "coverage": [{"sub_question": "...", "years": ["FY2013"]}]}"""
 
-PLAN_SCHEMA_SPEC = '{"sub_questions": ["string"]}'
+PLAN_SCHEMA_SPEC = (
+    '{"sub_questions": ["string"], '
+    '"coverage": [{"sub_question": "string", "years": ["FYxxxx"]}]}'
+)
 
 PLAN_RESPONSE_SCHEMA = {
     "type": "object",
@@ -97,9 +103,74 @@ PLAN_RESPONSE_SCHEMA = {
             "items": {"type": "string"},
             "minItems": 3,
             "maxItems": 6,
-        }
+        },
+        "coverage": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "sub_question": {"type": "string"},
+                    "years": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["sub_question", "years"],
+                "additionalProperties": False,
+            },
+        },
     },
     "required": ["sub_questions"],
+    "additionalProperties": False,
+}
+
+# Reading notes: a small per-company pass cached by (document, digest hash,
+# prompt version) in ingestion_jobs so later investigations reuse it.
+READING_NOTE_PROMPT_VERSION = "reading-note-v1"
+
+READING_NOTE_SYSTEM_PROMPT = """You are SubQ Savant taking reading notes before a financial investigation.
+Summarise the supplied per-company digest: what moved, in which years, what looks surprising,
+and which periods or sections deserve a closer read. Never invent figures.
+Return ONE JSON object and nothing else: {"notes": "..."}"""
+
+# Repair pass: only failed claims plus the excerpts of the pages they cited.
+REPAIR_SYSTEM_PROMPT = """You are SubQ Savant, the repair stage of a FinSight investigation.
+You receive ONLY claims that failed validation and excerpts of the sources they cited.
+Correct each claim so that it is supported by the supplied excerpts, or retract it by keeping
+the claim_id and marking it CHECK with no evidence. Never invent figures or source ids.
+Return ONE JSON object and nothing else: {"claims": [...]}"""
+
+REPAIR_SCHEMA_SPEC = (
+    '{"claims": [{"claim_id": "C1", "text": "string", '
+    '"claim_type": "FACT|CALCULATION|INFERENCE|CHECK", "evidence_ids": ["S#"]}]}'
+)
+
+REPAIR_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "claim_id": {"type": "string"},
+                    "text": {"type": "string"},
+                    "claim_type": {
+                        "type": "string",
+                        "enum": ["FACT", "CALCULATION", "INFERENCE", "CHECK"],
+                    },
+                    "evidence_ids": {"type": "array", "items": {"type": "string"}},
+                    "entity": {"type": "string"},
+                    "period": {"type": "string"},
+                    "metric": {"type": "string"},
+                    "value": {"type": "number"},
+                    "unit": {"type": "string"},
+                    "supporting_quote": {"type": "string"},
+                    "confidence": {"type": "number"},
+                },
+                "required": ["claim_id", "text", "claim_type", "evidence_ids"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["claims"],
     "additionalProperties": False,
 }
 
@@ -110,6 +181,83 @@ def classify_question(question: str) -> str:
         if pattern.search(question):
             return route
     return "trend"
+
+
+def _mentions_multiple_years(question: str) -> bool:
+    years = re.findall(r"(?:19|20)\d{2}", question)
+    return len(set(years)) >= 2
+
+
+def _needs_coverage(question: str, route: str) -> bool:
+    """Broad questions must produce a sub-question x year coverage matrix."""
+    return route == "causal" or _mentions_multiple_years(question)
+
+
+def _coverage_years(values) -> list[int]:
+    """Fiscal years from strings such as 'FY2013', '2013' or 'FY2013-FY2015'."""
+    years: set[int] = set()
+    if not isinstance(values, list):
+        return []
+    for value in values:
+        text = str(value)
+        found = [int(year) for year in re.findall(r"(?:19|20)\d{2}", text)]
+        if len(found) >= 2 and re.search(r"[-\u2013]", text):
+            years.update(range(min(found), max(found) + 1))
+        else:
+            years.update(found)
+    return sorted(years)
+
+
+def _parse_coverage(raw) -> list[dict]:
+    coverage: list[dict] = []
+    if not isinstance(raw, list):
+        return coverage
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        years = _coverage_years(item.get("years"))
+        if not years:
+            continue
+        coverage.append({
+            "sub_question": str(item.get("sub_question") or "").strip(),
+            "years": years,
+        })
+    return coverage
+
+
+def _matrix_years(plan: dict | None) -> list[int]:
+    years: set[int] = set()
+    if not plan:
+        return []
+    for item in plan.get("coverage") or []:
+        if isinstance(item, dict):
+            years.update(_coverage_years(item.get("years")))
+    return sorted(years)
+
+
+def coverage_limitations(plan: dict | None, bundle: ContextBundle,
+                         company_labels: list[str]) -> list[str]:
+    """Limitations for (year, company) cells the plan needs but context lacks."""
+    supplied = set(bundle.reporting_periods)
+    missing = [year for year in _matrix_years(plan) if year not in supplied]
+    labels = [label for label in company_labels if label] or ["company"]
+    entries: list[str] = []
+    for year in missing:
+        if len(labels) == 1:
+            entries.append(f"Coverage: no evidence supplied for FY{year}")
+        else:
+            for label in labels:
+                entries.append(f"Coverage: no evidence supplied for FY{year} ({label})")
+    return entries
+
+
+def _company_labels(conn: sqlite3.Connection, company_ids: list[int]) -> list[str]:
+    labels: list[str] = []
+    for company_id in company_ids:
+        row = conn.execute("SELECT ticker FROM companies WHERE id = ?",
+                           (company_id,)).fetchone()
+        labels.append(row["ticker"] if row else f"C{company_id}")
+    return labels
 
 
 def _step_start(conn: sqlite3.Connection, investigation_id: int, pass_name: str,
@@ -141,14 +289,27 @@ def _step_finish(conn: sqlite3.Connection, step_id: int, payload: dict, status: 
     conn.commit()
 
 
-def build_plan_prompt(bundle: ContextBundle, question: str, route: str) -> str:
+def build_plan_prompt(bundle: ContextBundle, question: str, route: str,
+                      reading_notes: str | None = None) -> str:
+    if _needs_coverage(question, route):
+        coverage_instruction = (
+            "COVERAGE MATRIX REQUIRED: for every sub-question also list the fiscal years it "
+            "needs, so no year can be silently skipped.\n"
+        )
+    else:
+        coverage_instruction = (
+            "Coverage matrix: optional; include it only when the question spans several years.\n"
+        )
+    notes_block = f"READING NOTES:\n{reading_notes}\n\n" if reading_notes else ""
     return (
         f"RESEARCH QUESTION:\n{question}\n\n"
         f"ROUTED QUESTION TYPE: {route}\n\n"
         f"CONTEXT COVERAGE:\nReporting periods supplied: {bundle.reporting_periods}.\n"
         f"Documents supplied: {bundle.document_count}. "
         f"Sources supplied: {len(bundle.sources)}.\n\n"
+        f"{notes_block}"
         f"REQUIRED RESPONSE SCHEMA (JSON):\n{PLAN_SCHEMA_SPEC}\n\n"
+        f"{coverage_instruction}\n"
         "CONTEXT:\n"
         f"{context.render_context(bundle)}\n"
         "END OF CONTEXT.\n\n"
@@ -157,12 +318,13 @@ def build_plan_prompt(bundle: ContextBundle, question: str, route: str) -> str:
 
 
 def plan_investigation(conn: sqlite3.Connection, investigation_id: int, bundle: ContextBundle,
-                       question: str, route: str) -> dict | None:
+                       question: str, route: str,
+                       reading_notes: str | None = None) -> dict | None:
     """P1 plan pass. Best effort: any failure returns None and never raises."""
     step_id, payload = _step_start(conn, investigation_id, "P1", {"route": route})
     try:
         parsed, _raw, _text = savant.structured_call(
-            build_plan_prompt(bundle, question, route),
+            build_plan_prompt(bundle, question, route, reading_notes),
             instructions=PLAN_SYSTEM_PROMPT,
             timeout=600,
             max_output_tokens=2000,
@@ -177,6 +339,8 @@ def plan_investigation(conn: sqlite3.Connection, investigation_id: int, bundle: 
                           "skipped": "fewer than 3 usable sub-questions"})
             return None
         plan = {"sub_questions": sub_questions}
+        if _needs_coverage(question, route):
+            plan["coverage"] = _parse_coverage(parsed.get("coverage"))
         _step_finish(conn, step_id, payload, "completed", plan)
         return plan
     except Exception as exc:  # noqa: BLE001 - the plan is optional by design
@@ -232,6 +396,111 @@ def _calculation_records(conn: sqlite3.Connection, investigation_id: int) -> lis
             "unit": row["unit"],
         })
     return records
+
+
+def _company_digest(conn: sqlite3.Connection, company_id: int) -> str | None:
+    """Metric + event digest for one company, or None when there is nothing to read."""
+    company = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+    if company is None:
+        return None
+    metric_count = conn.execute(
+        "SELECT COUNT(*) FROM financial_metrics WHERE company_id = ?", (company_id,)
+    ).fetchone()[0]
+    event_count = conn.execute(
+        "SELECT COUNT(*) FROM financial_events WHERE company_id = ?", (company_id,)
+    ).fetchone()[0]
+    if not metric_count and not event_count:
+        return None
+    return ("\n".join(context._metric_digest_one(conn, company)) + "\n"
+            + context._event_digest(conn, [company]))
+
+
+def _notes_cache_key(conn: sqlite3.Connection, company_id: int,
+                     digest: str) -> tuple[int, str]:
+    """(document anchor, content hash) for the reading-note cache."""
+    row = conn.execute(
+        "SELECT id FROM documents WHERE company_id = ? "
+        "ORDER BY fiscal_year DESC, id DESC LIMIT 1", (company_id,)
+    ).fetchone()
+    document_id = int(row["id"]) if row else 0
+    content_hash = hashlib.sha256(digest.encode("utf-8")).hexdigest()[:32]
+    return document_id, content_hash
+
+
+def _cached_notes(conn: sqlite3.Connection, document_id: int, content_hash: str,
+                  prompt_version: str, notes: str | None = None) -> str | None:
+    """Read (``notes=None``) or write a reading-note cache row.
+
+    Rows live in the existing ingestion_jobs table with job_type='reading_note'
+    and payload {document_id, content_hash, prompt_version}; the notes are the
+    result JSON {notes}. No schema change.
+    """
+    wanted = {"document_id": document_id, "content_hash": content_hash,
+              "prompt_version": prompt_version}
+    match = None
+    for row in conn.execute(
+            "SELECT id, payload, result FROM ingestion_jobs "
+            "WHERE job_type = 'reading_note' ORDER BY id DESC"):
+        try:
+            payload = json.loads(row["payload"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if all(payload.get(key) == value for key, value in wanted.items()):
+            match = row
+            break
+    if notes is None:
+        if match is None or not match["result"]:
+            return None
+        try:
+            return (json.loads(match["result"]) or {}).get("notes")
+        except (TypeError, json.JSONDecodeError):
+            return None
+    result = json.dumps({"notes": notes})
+    if match is not None:
+        conn.execute(
+            "UPDATE ingestion_jobs SET status = 'completed', result = ?, "
+            "updated_at = datetime('now') WHERE id = ?", (result, match["id"]))
+    else:
+        conn.execute(
+            "INSERT INTO ingestion_jobs(job_type, status, payload, result) "
+            "VALUES ('reading_note', 'completed', ?, ?)",
+            (json.dumps(wanted, sort_keys=True), result))
+    conn.commit()
+    return notes
+
+
+def _reading_notes(conn: sqlite3.Connection, company_ids: list[int]) -> str:
+    """Best-effort per-company reading notes, reused from the cache when present."""
+    parts: list[str] = []
+    for company_id in company_ids:
+        try:
+            digest = _company_digest(conn, company_id)
+            if not digest:
+                continue
+            row = conn.execute("SELECT ticker FROM companies WHERE id = ?",
+                               (company_id,)).fetchone()
+            label = row["ticker"] if row else f"C{company_id}"
+            document_id, content_hash = _notes_cache_key(conn, company_id, digest)
+            notes = _cached_notes(conn, document_id, content_hash,
+                                  READING_NOTE_PROMPT_VERSION)
+            if not notes:
+                parsed, _raw, _text = savant.structured_call(
+                    f"READING NOTES for {label}. Take compact notes on this digest.\n\n"
+                    f"{digest[:8000]}\n\n"
+                    "Return ONE JSON object: {\"notes\": \"...\"}",
+                    instructions=READING_NOTE_SYSTEM_PROMPT,
+                    timeout=300,
+                    max_output_tokens=1500,
+                )
+                notes = str(parsed.get("notes") or "").strip()
+                if not notes:
+                    continue
+                _cached_notes(conn, document_id, content_hash,
+                              READING_NOTE_PROMPT_VERSION, notes=notes)
+            parts.append(f"[{label}] {notes}")
+        except Exception:  # noqa: BLE001 - reading notes are optional by design
+            continue
+    return "\n".join(parts)
 
 
 def record_standard_calculations(conn: sqlite3.Connection, company_id: int,
@@ -366,6 +635,102 @@ def _candidate_pages_total(conn: sqlite3.Connection, company_ids: list[int]) -> 
     return int(row[0]) if row else 0
 
 
+def _failed_claim_ids(conn: sqlite3.Connection, investigation_id: int,
+                      claims: list[Claim]) -> list[str]:
+    """Claim ids whose validation status is unverifiable/unsupported/contradictory."""
+    claim_ids = [claim.claim_id for claim in claims]
+    if not claim_ids:
+        return []
+    placeholders = ",".join("?" for _ in claim_ids)
+    rows = conn.execute(
+        f"SELECT DISTINCT claim_id FROM evidence_references WHERE investigation_id = ? "
+        f"AND validation_status IN ('unverifiable', 'unsupported', 'contradictory') "
+        f"AND claim_id IN ({placeholders})",
+        (investigation_id, *claim_ids),
+    ).fetchall()
+    failed = {row["claim_id"] for row in rows}
+    return [claim_id for claim_id in claim_ids if claim_id in failed]
+
+
+def _repair_claims(claims: list[Claim], failed_ids: list[str],
+                   source_map: dict) -> list[Claim]:
+    """Ask Savant to correct only the failed claims, with their cited excerpts."""
+    failed = [claim for claim in claims if claim.claim_id in failed_ids]
+    if not failed:
+        return []
+    claim_lines = [json.dumps(claim.model_dump(), ensure_ascii=False) for claim in failed]
+    excerpt_blocks: list[str] = []
+    seen: set[str] = set()
+    for claim in failed:
+        for evidence_id in claim.evidence_ids:
+            if evidence_id in seen:
+                continue
+            seen.add(evidence_id)
+            source = source_map.get(evidence_id)
+            if source is None:
+                excerpt_blocks.append(f"[{evidence_id}] (source not supplied)")
+                continue
+            location = source.document_title or source.kind
+            page = f" p.{source.page_number}" if source.page_number else ""
+            excerpt_blocks.append(f"[{evidence_id}] {location}{page}\n{source.text[:1500]}")
+    prompt = (
+        "REPAIR ONLY THE CLAIMS BELOW. Each claim failed validation.\n"
+        "Use only the cited source excerpts. If a claim cannot be supported, retract it "
+        "(claim_type CHECK, evidence_ids []). Keep the claim_id unchanged.\n\n"
+        "CLAIMS TO REPAIR (JSON):\n" + "\n".join(claim_lines) + "\n\n"
+        "CITED SOURCE EXCERPTS (max 1500 chars each):\n" + "\n\n".join(excerpt_blocks) + "\n\n"
+        f"REQUIRED RESPONSE SCHEMA (JSON):\n{REPAIR_SCHEMA_SPEC}\n\n"
+        "Return ONE JSON object: {\"claims\": [...]}"
+    )
+    parsed, _raw, _text = savant.structured_call(
+        prompt,
+        instructions=REPAIR_SYSTEM_PROMPT,
+        timeout=600,
+        max_output_tokens=2000,
+        response_schema=REPAIR_RESPONSE_SCHEMA,
+        schema_name="claim_repair",
+    )
+    items = parsed.get("claims")
+    if not isinstance(items, list):
+        raise ValueError("repair response did not contain a claims list")
+    repaired: list[Claim] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        data = dict(item)
+        if data.get("claim_id") not in failed_ids:
+            continue
+        data.setdefault("text", "")
+        data.setdefault("claim_type", "CHECK")
+        if data["claim_type"] not in ("FACT", "CALCULATION", "INFERENCE", "CHECK"):
+            data["claim_type"] = "CHECK"
+        if not isinstance(data.get("evidence_ids"), list):
+            data["evidence_ids"] = []
+        try:
+            repaired.append(Claim.model_validate(data))
+        except Exception:  # noqa: BLE001 - skip malformed repaired claims
+            continue
+    return repaired
+
+
+def _merge_repair_summary(summary: dict, old_statuses: dict[str, str],
+                          repair_summary: dict, claim_count: int) -> dict:
+    """Fold the re-validation of repaired claims into the original summary."""
+    merged = dict(summary)
+    merged["unsupported_claims"] = list(merged.get("unsupported_claims") or [])
+    statuses = ("verified", "unverifiable", "unsupported", "contradictory")
+    for claim_id, status in old_statuses.items():
+        if status in statuses:
+            merged[status] = max(0, merged.get(status, 0) - 1)
+        if status == "unsupported" and claim_id in merged["unsupported_claims"]:
+            merged["unsupported_claims"].remove(claim_id)
+    for status in statuses:
+        merged[status] = merged.get(status, 0) + repair_summary.get(status, 0)
+    merged["unsupported_claims"].extend(repair_summary.get("unsupported_claims") or [])
+    merged["claims"] = claim_count
+    return merged
+
+
 def run_investigation(conn: sqlite3.Connection, investigation_id: int,
                       budget: int | None = None) -> dict:
     """Execute the full pipeline for a pending investigation."""
@@ -412,8 +777,11 @@ def run_investigation(conn: sqlite3.Connection, investigation_id: int,
         for cid in company_ids:
             calc_values.extend(record_standard_calculations(conn, cid, investigation_id))
 
-        # P1 plan (best effort: a failure here never blocks the report)
-        plan = plan_investigation(conn, investigation_id, bundle, question, route)
+        # P1 plan (best effort: a failure here never blocks the report).
+        # Reading notes are generated (or reused from cache) before planning.
+        reading_notes = _reading_notes(conn, company_ids)
+        plan = plan_investigation(conn, investigation_id, bundle, question, route,
+                                  reading_notes=reading_notes)
 
         # P2 report: the big structured call, informed by the plan when there is one
         prompt = build_prompt(bundle, question, bundle.reporting_periods, missing, plan=plan)
@@ -449,6 +817,9 @@ def run_investigation(conn: sqlite3.Connection, investigation_id: int,
             )
         for warning in warnings:
             response.limitations.append(f"Response validation: {warning}")
+        for limitation in coverage_limitations(
+                plan, bundle, _company_labels(conn, company_ids)):
+            response.limitations.append(limitation)
 
         # 5. evidence validation
         source_map = {source.evidence_id: source for source in bundle.sources}
@@ -456,6 +827,65 @@ def run_investigation(conn: sqlite3.Connection, investigation_id: int,
         summary = evidence.validate_claims(
             conn, investigation_id, claim_objs, source_map, calc_values,
             calculation_records=_calculation_records(conn, investigation_id))
+
+        # 5b. repair pass: only the failed claims, small prompt, never blocks
+        failed_ids = _failed_claim_ids(conn, investigation_id, claim_objs)
+        if failed_ids:
+            step_id, step_payload = _step_start(
+                conn, investigation_id, "P5",
+                {"phase": "repair", "candidates": len(failed_ids)})
+            if len(failed_ids) > 12:
+                response.limitations.append(
+                    f"Repair skipped: {len(failed_ids)} failing claims exceed the 12-claim cap.")
+                _step_finish(conn, step_id, step_payload, "completed",
+                             {"repaired": 0, "skipped": "more than 12 failing claims"})
+            else:
+                original_claims = list(response.claims)
+                try:
+                    repaired = _repair_claims(
+                        list(response.claims), failed_ids, source_map)
+                    original_ids = {claim.claim_id for claim in original_claims}
+                    repaired = [claim for claim in repaired
+                                if claim.claim_id in original_ids]
+                    if not repaired:
+                        response.limitations.append(
+                            "Repair pass returned no usable corrected claims; "
+                            "original claims kept.")
+                        _step_finish(conn, step_id, step_payload, "completed",
+                                     {"repaired": 0})
+                    else:
+                        repaired_ids = [claim.claim_id for claim in repaired]
+                        placeholders = ",".join("?" for _ in repaired_ids)
+                        old_statuses = {
+                            row["claim_id"]: row["validation_status"]
+                            for row in conn.execute(
+                                f"SELECT claim_id, validation_status FROM evidence_references "
+                                f"WHERE investigation_id = ? AND claim_id IN ({placeholders})",
+                                (investigation_id, *repaired_ids))
+                        }
+                        conn.execute(
+                            f"DELETE FROM evidence_references WHERE investigation_id = ? "
+                            f"AND claim_id IN ({placeholders})",
+                            (investigation_id, *repaired_ids))
+                        conn.commit()
+                        by_id = {claim.claim_id: claim for claim in repaired}
+                        response.claims = [by_id.get(claim.claim_id, claim)
+                                           for claim in response.claims]
+                        repair_summary = evidence.validate_claims(
+                            conn, investigation_id, repaired, source_map, calc_values,
+                            calculation_records=_calculation_records(conn, investigation_id))
+                        summary = _merge_repair_summary(
+                            summary, old_statuses, repair_summary, len(response.claims))
+                        _step_finish(
+                            conn, step_id, step_payload, "completed",
+                            {"repaired": len(repaired),
+                             "summary": {key: repair_summary[key] for key in (
+                                 "verified", "unverifiable", "unsupported",
+                                 "contradictory")}})
+                except Exception as exc:  # noqa: BLE001 - repair never blocks the report
+                    response.claims = original_claims
+                    response.limitations.append(f"Repair pass failed: {exc}")
+                    _step_finish(conn, step_id, step_payload, "failed", error=str(exc))
 
         # 6. persist
         usage = savant.extract_usage(raw) or {}
@@ -480,6 +910,7 @@ def run_investigation(conn: sqlite3.Connection, investigation_id: int,
             "response_ms": response_ms,
             "coverage_receipt": context.coverage_receipt(
                 bundle, mode, _candidate_pages_total(conn, company_ids)),
+            "section_summary": context.section_summary(bundle),
             "evidence_summary": summary,
         }
         conn.execute(

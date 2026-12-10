@@ -342,3 +342,152 @@ def test_run_investigation_continues_when_plan_fails(conn, monkeypatch):
     assert plan_payload["pass"] == "P1"
     assert plan_payload["status"] == "failed"
     assert json.loads(steps[0]["payload"])["route"] == "comparison"
+
+
+def test_context_supplies_whole_sections_before_leftover_pages(conn):
+    conn.execute(
+        "INSERT INTO documents(company_id, title, document_type, fiscal_year, content_hash, extraction_status) "
+        "VALUES (1, '10-K FY2024', '10-K', 2024, 'section-hash', 'parsed')")
+    pages = [
+        (1, "revenue " * 30, "ITEM 7. MANAGEMENT DISCUSSION"),   # best page, high section
+        (2, "misc " * 60, "ITEM 7. MANAGEMENT DISCUSSION"),       # weak page, same section
+        (3, "revenue " * 5, "ITEM 1. BUSINESS"),                  # medium pages
+        (4, "revenue " * 5, "ITEM 1. BUSINESS"),
+    ]
+    for page_number, text, heading in pages:
+        conn.execute(
+            "INSERT INTO document_pages(document_id, page_number, extracted_text, section_heading) "
+            "VALUES (1, ?, ?, ?)", (page_number, text, heading))
+    conn.commit()
+
+    # Focused ranking alone would pick page 1 then pages 3 and 4; whole-section
+    # selection supplies Item 7 completely (pages 1 and 2) instead.
+    bundle = context.assemble_investigation_context(conn, 1, "revenue", budget=300, mode="focused")
+    supplied = sorted(s.page_number for s in bundle.sources if s.kind == "document_page")
+    assert supplied == [1, 2]
+    assert context.section_summary(bundle) == {
+        "sections_supplied": 1, "sections_total": 2, "pages_supplied": 2}
+
+    everything = context.assemble_investigation_context(
+        conn, 1, "revenue", budget=100_000, mode="exhaustive")
+    assert context.section_summary(everything) == {
+        "sections_supplied": 2, "sections_total": 2, "pages_supplied": 4}
+
+
+def test_reading_notes_are_cached_across_runs(conn, monkeypatch):
+    conn.execute(
+        "INSERT INTO financial_metrics(company_id, metric_name, value, unit, fiscal_year, "
+        "fiscal_period, reporting_basis) VALUES (1, 'revenue', 1000, 'USD', 2024, 'FY', 'reported')")
+    conn.execute(
+        "INSERT INTO documents(company_id, title, document_type, fiscal_year, content_hash, extraction_status) "
+        "VALUES (1, '10-K FY2024', '10-K', 2024, 'notes-hash', 'parsed')")
+    conn.commit()
+    note_calls = []
+
+    def fake_structured_call(prompt, **kwargs):
+        if prompt.startswith("READING NOTES for"):
+            note_calls.append(prompt)
+            return {"notes": "Revenue appeared in FY2024."}, {}, "{}"
+        if kwargs.get("schema_name") == "investigation_plan":
+            return {"sub_questions": ["What moved?", "Why?", "How large?"]}, {}, "{}"
+        return ({"executive_summary": "Report.", "claims": []},
+                {"usage": {"input_tokens": 1, "output_tokens": 1}}, "{}")
+
+    monkeypatch.setattr(savant, "structured_call", fake_structured_call)
+    first = investigations.create_investigation(conn, 1, "How did revenue evolve?")
+    investigations.run_investigation(conn, first)
+    assert len(note_calls) == 1
+
+    second = investigations.create_investigation(conn, 1, "How did revenue evolve?")
+    investigations.run_investigation(conn, second)
+    assert len(note_calls) == 1  # cache hit: zero new reading-note calls
+    cached = conn.execute(
+        "SELECT COUNT(*) FROM ingestion_jobs WHERE job_type = 'reading_note'").fetchone()[0]
+    assert cached == 1
+
+
+def test_repair_pass_replaces_failed_claims(conn, monkeypatch):
+    investigation_id = investigations.create_investigation(conn, 1, "Why did revenue change?")
+    repair_prompts = []
+
+    def fake_structured_call(prompt, **kwargs):
+        schema_name = kwargs.get("schema_name")
+        if schema_name == "investigation_plan":
+            return {"sub_questions": ["What changed?", "Why?", "How large?"]}, {}, "{}"
+        if schema_name == "claim_repair":
+            repair_prompts.append(prompt)
+            return {"claims": [{"claim_id": "C1",
+                                "text": "NVIDIA Corporation is the subject.",
+                                "claim_type": "FACT", "evidence_ids": ["S1"]}]}, {}, "{}"
+        report = {"executive_summary": "Report.", "claims": [
+            {"claim_id": "C1", "text": "Invented figure 123456789.",
+             "claim_type": "FACT", "evidence_ids": ["S99"]}]}
+        return report, {"usage": {"input_tokens": 10, "output_tokens": 5}}, json.dumps(report)
+
+    monkeypatch.setattr(savant, "structured_call", fake_structured_call)
+    result = investigations.run_investigation(conn, investigation_id)
+    assert result["status"] == "completed"
+    assert len(repair_prompts) == 1
+    assert "Invented figure" in repair_prompts[0]
+
+    stored = conn.execute(
+        "SELECT structured_response FROM investigation_messages "
+        "WHERE investigation_id = ? AND role = 'assistant'", (investigation_id,)).fetchone()
+    claims = json.loads(stored["structured_response"])["claims"]
+    assert claims[0]["text"] == "NVIDIA Corporation is the subject."
+
+    refs = conn.execute(
+        "SELECT validation_status FROM evidence_references "
+        "WHERE investigation_id = ? AND claim_id = 'C1'", (investigation_id,)).fetchall()
+    assert [row["validation_status"] for row in refs] == ["verified"]
+
+    payloads = [json.loads(step["payload"]) for step in conn.execute(
+        "SELECT payload FROM ingestion_jobs WHERE job_type = 'investigation_step' ORDER BY id")]
+    assert any(payload.get("phase") == "repair" and payload.get("status") == "completed"
+               for payload in payloads)
+
+
+def test_coverage_limitations_list_uncovered_year_company_cells(conn):
+    _insert_document(conn, 1, 1, "10-K FY2019", 2019, ["revenue 2019 " * 20])
+    _insert_document(conn, 2, 1, "10-K FY2020", 2020, ["revenue 2020 " * 20])
+    bundle = context.assemble_investigation_context(
+        conn, 1, "revenue history 2018-2021", budget=100_000, mode="exhaustive")
+    assert bundle.reporting_periods == [2019, 2020]
+
+    plan = {"sub_questions": ["a", "b", "c"], "coverage": [
+        {"sub_question": "a", "years": ["FY2018", "FY2019"]},
+        {"sub_question": "b", "years": ["FY2020", "FY2021"]},
+    ]}
+    assert investigations.coverage_limitations(plan, bundle, ["NVDA"]) == [
+        "Coverage: no evidence supplied for FY2018",
+        "Coverage: no evidence supplied for FY2021",
+    ]
+    assert investigations.coverage_limitations(plan, bundle, ["NVDA", "AMD"]) == [
+        "Coverage: no evidence supplied for FY2018 (NVDA)",
+        "Coverage: no evidence supplied for FY2018 (AMD)",
+        "Coverage: no evidence supplied for FY2021 (NVDA)",
+        "Coverage: no evidence supplied for FY2021 (AMD)",
+    ]
+
+
+def test_plan_requires_and_parses_coverage_matrix(conn, monkeypatch):
+    _insert_document(conn, 1, 1, "10-K FY2024", 2024, ["revenue " * 20])
+    question = "Why did revenue change between 2013 and 2024?"
+    bundle = context.assemble_investigation_context(
+        conn, 1, question, budget=100_000, mode="hybrid")
+    prompt = investigations.build_plan_prompt(bundle, question, "causal")
+    assert "COVERAGE MATRIX REQUIRED" in prompt
+    assert investigations._mentions_multiple_years(question) is True
+    assert investigations._mentions_multiple_years("What was revenue in 2024?") is False
+
+    investigation_id = investigations.create_investigation(conn, 1, question)
+
+    def fake_structured_call(prompt, **kwargs):
+        return ({"sub_questions": ["a", "b", "c"],
+                 "coverage": [{"sub_question": "a", "years": ["FY2013-FY2014"]}]}, {}, "{}")
+
+    monkeypatch.setattr(savant, "structured_call", fake_structured_call)
+    plan = investigations.plan_investigation(
+        conn, investigation_id, bundle, question, "causal")
+    assert plan["coverage"] == [{"sub_question": "a", "years": [2013, 2014]}]
+

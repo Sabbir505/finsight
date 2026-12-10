@@ -35,6 +35,13 @@ SECTION_PRIORITY = [
 COVERAGE_MODES = ("exhaustive", "hybrid", "focused")
 
 
+class _SectionedContextBundle(ContextBundle):
+    """ContextBundle plus the section bookkeeping of section-based assembly."""
+
+    sections_supplied: int = 0
+    sections_total: int = 0
+
+
 def question_terms(question: str) -> list[str]:
     words = re.findall(r"[a-zA-Z][a-zA-Z0-9\-]{3,}", question.lower())
     return sorted({w for w in words if w not in STOPWORDS})
@@ -200,6 +207,28 @@ def coverage_receipt(bundle: ContextBundle, mode: str, pages_total: int) -> dict
     }
 
 
+def section_summary(bundle: ContextBundle) -> dict:
+    """How much of the section structure the bundle actually covers.
+
+    Sections are keyed by (document_id, section_heading), matching the
+    grouping used by section-based assembly. Aliased duplicate pages count as
+    supplied pages, exactly like the coverage receipt.
+    """
+    page_sources = [s for s in bundle.sources if s.kind == "document_page"]
+    aliases = sum(s.text.count("[alias: ") for s in page_sources)
+    sections_supplied = getattr(bundle, "sections_supplied", None)
+    if sections_supplied is None:
+        sections_supplied = len({
+            (s.document_id, s.section_heading or "") for s in page_sources
+        })
+    sections_total = getattr(bundle, "sections_total", sections_supplied)
+    return {
+        "sections_supplied": sections_supplied,
+        "sections_total": sections_total,
+        "pages_supplied": len(page_sources) + aliases,
+    }
+
+
 def assemble_investigation_context(
     conn: sqlite3.Connection,
     company_ids: list[int] | int,
@@ -273,25 +302,91 @@ def assemble_investigation_context(
     selected: list[tuple[float, int, int, sqlite3.Row, sqlite3.Row]] = []
     seen_pages: dict[str, tuple[int, int]] = {}
     aliases: dict[tuple[int, int], list[str]] = {}
-    for score, doc_id, page_number, page, doc in ordered:
+
+    # Sections are the semantic unit: group pages by (document, heading).
+    # Pages stay the provenance unit, but a high-value Item 7 is supplied as a
+    # whole section instead of being half-included by a page-level budget.
+    sections: dict[tuple[int, str], list[tuple[float, int, int, sqlite3.Row, sqlite3.Row]]] = {}
+    for candidate in ordered:
+        key = (candidate[1], candidate[3]["section_heading"] or "")
+        sections.setdefault(key, []).append(candidate)
+    for pages in sections.values():
+        pages.sort(key=lambda c: c[2])
+    primary_id = ids[0]
+
+    def section_rank(item) -> tuple:
+        _key, pages = item
+        doc = pages[0][4]
+        best = max(page[0] for page in pages)
+        first_page = pages[0][2]
+        if mode == "exhaustive":
+            return (company_rank.get(doc["company_id"], len(company_rank)),
+                    doc["fiscal_year"] or 0, doc["id"], first_page)
+        if mode == "hybrid":
+            return (0 if doc["company_id"] == primary_id else 1,
+                    -best, -(doc["fiscal_year"] or 0), doc["id"], first_page)
+        return (-best, -(doc["fiscal_year"] or 0), doc["id"], first_page)
+
+    state = {
+        "used": used,
+        "seen": seen_pages,
+        "aliases": aliases,
+        "selected": selected,
+        "sections": set(),
+        "supplied_pages": set(),
+    }
+
+    def attempt(page_state: dict, candidate) -> bool:
+        score, doc_id, page_number, page, doc = candidate
         normalized = _normalized_text(page["extracted_text"])
-        if normalized and normalized in seen_pages:
+        if normalized and normalized in page_state["seen"]:
             # identical page already supplied: keep the canonical [S#] and
             # record this occurrence as an alias instead of a second source
-            canonical = seen_pages[normalized]
+            canonical = page_state["seen"][normalized]
             alias = f"[alias: {doc['title']} p.{page_number}]"
             alias_cost = savant.estimate_tokens(alias)
-            if used + alias_cost <= budget:
-                aliases.setdefault(canonical, []).append(alias)
-                used += alias_cost
-            continue
+            if page_state["used"] + alias_cost > budget:
+                return False
+            page_state["aliases"].setdefault(canonical, []).append(alias)
+            page_state["used"] += alias_cost
+            page_state["sections"].add((doc_id, page["section_heading"] or ""))
+            page_state["supplied_pages"].add((doc_id, page_number))
+            return True
         cost = savant.estimate_tokens(page["extracted_text"]) + 30
-        if used + cost > budget:
-            continue
-        used += cost
+        if page_state["used"] + cost > budget:
+            return False
+        page_state["used"] += cost
         if normalized:
-            seen_pages[normalized] = (doc_id, page_number)
-        selected.append((score, doc_id, page_number, page, doc))
+            page_state["seen"][normalized] = (doc_id, page_number)
+        page_state["selected"].append(candidate)
+        page_state["sections"].add((doc_id, page["section_heading"] or ""))
+        page_state["supplied_pages"].add((doc_id, page_number))
+        return True
+
+    def snapshot(page_state: dict) -> dict:
+        return {
+            "used": page_state["used"],
+            "seen": dict(page_state["seen"]),
+            "aliases": {key: list(value) for key, value in page_state["aliases"].items()},
+            "selected": list(page_state["selected"]),
+            "sections": set(page_state["sections"]),
+            "supplied_pages": set(page_state["supplied_pages"]),
+        }
+
+    # 1. whole sections first: the best section for the mode is supplied together
+    for _key, pages in sorted(sections.items(), key=section_rank):
+        trial = snapshot(state)
+        if all(attempt(trial, candidate) for candidate in pages):
+            state = trial
+
+    # 2. leftover ranked pages fill whatever budget the sections left behind
+    for candidate in ordered:
+        if (candidate[1], candidate[2]) in state["supplied_pages"]:
+            continue
+        attempt(state, candidate)
+
+    selected = state["selected"]
+    aliases = state["aliases"]
 
     # Order for the middle: keep documents grouped per company and
     # chronological, but inside each document put the weakest page first and
@@ -315,13 +410,15 @@ def assemble_investigation_context(
     excluded = [doc["title"] for doc in docs if doc["id"] not in included_doc_ids]
     periods = sorted({doc["fiscal_year"] for doc in docs
                       if doc["id"] in included_doc_ids and doc["fiscal_year"]})
-    return ContextBundle(
+    return _SectionedContextBundle(
         sources=sources,
-        estimated_tokens=used,
+        estimated_tokens=state["used"],
         context_budget=budget,
         document_count=len(included_doc_ids),
         reporting_periods=periods,
         excluded_documents=excluded,
+        sections_supplied=len(state["sections"]),
+        sections_total=len(sections),
     )
 
 
