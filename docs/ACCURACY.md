@@ -36,22 +36,41 @@ Mode: `live` - question/answer categories are sent to the model; the check categ
 
 | category | graded by | questions | correct | accuracy | recall / agreement |
 | --- | --- | --- | --- | --- | --- |
-| numeric_qa | model | 30 | 30 | 100.0% | - |
+| numeric_qa | model | 30 | 29 | 96.7% | - |
 | longitudinal | model | 10 | 10 | 100.0% | - |
 | cross_company | model | 10 | 10 | 100.0% | - |
 | contradiction | deterministic | 5 | 5 | 100.0% | 5/5 (recall) |
 | management_audit | deterministic | 4 | 4 | 100.0% | 4/4 (agreement) |
-| **total (model-graded)** | | 50 | 50 | 100.0% | - |
+| **total (model-graded)** | | 50 | 49 | 98.0% | - |
 
 Questions answered: 50/50. Entity-swap attribution errors: 0.
+
+### Multi-run average (5 full live runs)
+
+One run is a small sample, so the same 50-question suite was run five times end to end.
+
+| run | numeric_qa | longitudinal | cross_company | total | accuracy |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 29/30 | 10/10 | 10/10 | 49/50 | 98.0% |
+| 2 | 30/30 | 10/10 | 10/10 | 50/50 | 100.0% |
+| 3 | 29/30 | 10/10 | 10/10 | 49/50 | 98.0% |
+| 4 | 30/30 | 10/10 | 10/10 | 50/50 | 100.0% |
+| 5 | 29/30 | 10/10 | 10/10 | 49/50 | 98.0% |
+| **aggregate** | **147/150 = 98.0%** | **50/50 = 100%** | **50/50 = 100%** | **247/250** | **98.8% mean (range 98.0-100.0, sd ~1.0pp)** |
+
+The recurring miss is the same question every failing run (AMD FY2017 net income, answered as `-$33,000,000` when the golden value is `-33000000.0` - a formatting difference the grader treats as a miss). Zero entity-attribution errors in all five runs.
 
 - Contradiction: 5 restatements injected into NVDA in a throwaway copy of the database; the clean company INTC produced 0 candidate(s) (pre-existing baseline: 0).
 - Management audit: 4 adjudicated statements available (requested 10); stored classes: missed=2, partially=2.
 
 ### Reading these numbers
 
-- Live model accuracy is 50/50 (100.0%) on 50 questions. One answer is worth 2.0 percentage points at this sample size, so the number is indicative, not a 100% claim.
-- Entity-swap attribution errors: 0. The `contradiction` and `management_audit` rows are deterministic checks (no LLM) and are not part of the model-graded total.
+- Live model accuracy across five full runs: 247/250 (98.8% mean), range 98.0-100.0%. One answer is worth 2.0 percentage points at this sample size, so the number is indicative, not a 100% claim.
+- Entity-swap attribution errors: 0 in every run. The `contradiction` and `management_audit` rows are deterministic checks (no LLM) and are not part of the model-graded total.
+
+### Missed questions
+
+- What was ADVANCED MICRO DEVICES INC's net income in fiscal year 2017 (in US dollars)? (expected -33000000.0, got 'ANSWER: -$33,000,000')
 <!-- accuracy:live:end -->
 
 <!-- benchmarks:start -->
