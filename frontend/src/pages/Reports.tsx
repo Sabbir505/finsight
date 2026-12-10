@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, num } from "../api";
+import { useCompany, withCompany } from "../company";
 import { Chip, Empty, ErrorState, Loading, PageHeader } from "../components/UI";
 import type { InvestigationRow } from "../types";
 
 export function Reports() {
+  const { companyId } = useCompany();
   const [rows, setRows] = useState<InvestigationRow[] | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    api<InvestigationRow[]>("/investigations").then(setRows).catch(setError);
-  }, []);
+    setRows(null);
+    setError(null);
+    api<InvestigationRow[]>(withCompany("/investigations", companyId)).then(setRows).catch(setError);
+  }, [companyId]);
 
   if (error) return <ErrorState error={error} />;
   if (!rows) return <Loading />;

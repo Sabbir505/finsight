@@ -31,6 +31,24 @@ for router in (companies.router, documents.router, financials.router, investigat
 
 # Serve the built frontend when it exists (production mode).
 _dist: Path = config.FRONTEND_DIR / "dist"
+
+
+def _spa_file(path: str) -> Path | None:
+    """A real file inside the built frontend, or None.
+
+    The requested path is resolved and must stay inside ``_dist``: without
+    this check a path such as ``../../backend/app/config.py`` would serve
+    source code outside the frontend build.
+    """
+    if not path:
+        return None
+    root = _dist.resolve()
+    candidate = (root / path).resolve()
+    if candidate.is_file() and candidate.is_relative_to(root):
+        return candidate
+    return None
+
+
 if _dist.exists():
     assets = _dist / "assets"
     if assets.exists():
@@ -38,7 +56,4 @@ if _dist.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        candidate = _dist / path
-        if path and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(_dist / "index.html")
+        return FileResponse(_spa_file(path) or _dist / "index.html")

@@ -1,7 +1,7 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { useCompany } from "../company";
+import { useCompany, withCompany } from "../company";
 import { btnPrimary, Chip, Empty, ErrorState, input, Loading, PageHeader } from "../components/UI";
 import type { InvestigationRow } from "../types";
 
@@ -34,11 +34,16 @@ export function Investigations() {
     );
   }
 
-  const load = () => api<InvestigationRow[]>("/investigations").then(setRows).catch(setError);
+  const load = useCallback(
+    () => api<InvestigationRow[]>(withCompany("/investigations", companyId))
+      .then(setRows).catch(setError),
+    [companyId],
+  );
 
   useEffect(() => {
+    setRows(null);
     load();
-  }, []);
+  }, [load]);
 
   useEffect(() => {
     const active = rows?.some((r) => r.status === "pending" || r.status === "running");
@@ -47,7 +52,7 @@ export function Investigations() {
     return () => {
       if (timer.current) clearInterval(timer.current);
     };
-  }, [rows]);
+  }, [rows, load]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

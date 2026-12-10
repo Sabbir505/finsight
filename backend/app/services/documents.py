@@ -280,7 +280,10 @@ def ingest_pdf(
     existing = _existing_document(conn, content_hash)
     if existing is not None:
         return existing, "duplicate"
-    pdf = pymupdf.open(str(path))
+    try:
+        pdf = pymupdf.open(str(path))
+    except Exception:  # noqa: BLE001 - a corrupt upload is a client error, not a crash
+        return None, "invalid_pdf"
     pages = []
     section = ""
     for index, page in enumerate(pdf, 1):

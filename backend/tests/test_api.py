@@ -61,6 +61,28 @@ def test_upload_rejects_non_pdf(client, tmp_path):
     assert response.status_code == 400
 
 
+def test_upload_rejects_corrupt_pdf(client, tmp_path):
+    path = tmp_path / "broken.pdf"
+    path.write_bytes(b"this is not a pdf")
+    with path.open("rb") as handle:
+        response = client.post("/api/documents/upload",
+                               files={"file": ("broken.pdf", handle, "application/pdf")})
+    assert response.status_code == 422
+    assert "invalid_pdf" in response.json()["detail"]
+
+
+def test_upload_rejects_oversized_file(client, tmp_path, monkeypatch):
+    from app.api import documents as documents_api
+
+    monkeypatch.setattr(documents_api, "MAX_UPLOAD_BYTES", 10)
+    path = tmp_path / "big.pdf"
+    path.write_bytes(b"%PDF-1.4" + b"0" * 100)
+    with path.open("rb") as handle:
+        response = client.post("/api/documents/upload",
+                               files={"file": ("big.pdf", handle, "application/pdf")})
+    assert response.status_code == 413
+
+
 def test_financials_and_events_endpoints(client, conn):
     conn.execute(
         "INSERT INTO documents(company_id, title, document_type, fiscal_year, content_hash, extraction_status) "

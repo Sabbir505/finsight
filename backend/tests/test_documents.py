@@ -65,6 +65,14 @@ def test_ingest_pdf_preserves_pages_and_deduplicates(conn):
     assert doc_id_2 == doc_id
 
 
+def test_ingest_pdf_rejects_a_corrupt_file(conn, tmp_path):
+    path = tmp_path / "broken.pdf"
+    path.write_bytes(b"this is not a pdf")
+    doc_id, status = docs.ingest_pdf(conn, 1, path, title="Broken")
+    assert (doc_id, status) == (None, "invalid_pdf")
+    assert conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 0
+
+
 def test_search_pages_uses_fts(conn):
     conn.execute(
         "INSERT INTO documents(company_id, title, document_type, content_hash, extraction_status) "

@@ -15,6 +15,26 @@ from .deps import get_company, get_conn
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+
+
+async def _read_upload(file: UploadFile, limit: int) -> bytes:
+    """Read an upload in chunks, refusing to buffer more than ``limit`` bytes."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=f"file too large (max {limit // (1024 * 1024)} MB)",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
 
 @router.get("")
 def list_documents(conn: sqlite3.Connection = Depends(get_conn),
@@ -95,9 +115,7 @@ async def upload_document(
 ) -> dict:
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="only PDF uploads are supported")
-    payload = await file.read()
-    if len(payload) > 200 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="file too large (max 200 MB)")
+    payload = await _read_upload(file, MAX_UPLOAD_BYTES)
     target = company
     if company_id is not None:
         target = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
