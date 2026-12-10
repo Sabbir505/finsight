@@ -64,6 +64,16 @@ def main() -> int:
         hits = page.locator("a[href*='/documents/']").count()
         print(f"document search hits rendered: {hits}")
         page.screenshot(path=str(OUT / "documents-search.png"), full_page=True)
+
+        # mobile viewport: nav collapses into a menu
+        mobile = browser.new_page(viewport={"width": 390, "height": 844})
+        mobile.goto(f"{BASE}/")
+        mobile.wait_for_load_state("networkidle")
+        mobile.get_by_role("button", name="Toggle navigation").click()
+        mobile.wait_for_timeout(300)
+        mobile.screenshot(path=str(OUT / "mobile-overview.png"), full_page=True)
+        print("mobile nav opened:", mobile.get_by_role("navigation", name="Mobile navigation").count() == 1)
+        mobile.close()
         browser.close()
     print(f"\n{'ALL PAGES OK' if failures == 0 else f'{failures} page(s) failed'}")
     print(f"screenshots: {OUT}")

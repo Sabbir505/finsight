@@ -1,19 +1,51 @@
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import { ErrorState, Loading, PageHeader, Section } from "../components/UI";
+import { useCompany } from "../company";
+import { btn, ErrorState, Loading, PageHeader, Section } from "../components/UI";
 import type { SettingsData } from "../types";
 
+interface NewCompany {
+  name: string;
+  ticker: string;
+  cik: string;
+  exchange: string;
+}
+
+const EMPTY_COMPANY: NewCompany = { name: "", ticker: "", cik: "", exchange: "NASDAQ" };
+
 export function Settings() {
+  const { companies, refresh } = useCompany();
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [health, setHealth] = useState<{ status: string; database: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [form, setForm] = useState<NewCompany>(EMPTY_COMPANY);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     api<SettingsData>("/settings").then(setSettings).catch(setError);
     api<{ status: string; database: string }>("/health").then(setHealth).catch(() => undefined);
   }, []);
 
-  if (error) return <ErrorState error={error} />;
+  async function addCompany(event: FormEvent) {
+    event.preventDefault();
+    if (!form.name.trim() || !form.ticker.trim()) return;
+    setSaving(true);
+    setNotice("");
+    setError(null);
+    try {
+      await api("/companies", { method: "POST", body: JSON.stringify(form) });
+      setNotice(`${form.ticker.toUpperCase()} added`);
+      setForm(EMPTY_COMPANY);
+      refresh();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (error && !settings) return <ErrorState error={error} />;
   if (!settings) return <Loading />;
 
   const rows: [string, string][] = [
@@ -26,17 +58,80 @@ export function Settings() {
 
   return (
     <div>
-      <PageHeader title="Settings" sub="Runtime configuration is read from environment variables on the backend." />
-      <table className="w-full max-w-3xl border-collapse text-[13px]">
-        <tbody>
-          {rows.map(([label, value]) => (
-            <tr key={label} className="border-b border-line">
-              <td className="w-48 py-2.5 text-muted">{label}</td>
-              <td className="num py-2.5 text-ink">{value}</td>
+      <PageHeader title="Settings" sub="Runtime configuration and the companies in this workspace." />
+
+      <Section title="Companies" aside={`${companies.length} registered`}>
+        <table className="w-full max-w-4xl border-collapse text-[13px]">
+          <thead>
+            <tr className="text-left text-xs text-faint">
+              <th className="py-2 pr-4 font-normal">Ticker</th>
+              <th className="py-2 pr-4 font-normal">Company</th>
+              <th className="py-2 pr-4 font-normal">CIK</th>
+              <th className="py-2 pr-4 text-right font-normal">Documents</th>
+              <th className="py-2 pr-4 text-right font-normal">Metrics</th>
+              <th className="py-2 text-right font-normal">Coverage</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {companies.map((row) => (
+              <tr key={row.id} className="border-t border-line/70">
+                <td className="num py-2 pr-4 font-medium text-ink">{row.ticker}</td>
+                <td className="py-2 pr-4 text-muted">{row.name}</td>
+                <td className="num py-2 pr-4 text-muted">{row.cik || "–"}</td>
+                <td className="num py-2 pr-4 text-right text-muted">{row.document_count}</td>
+                <td className="num py-2 pr-4 text-right text-muted">{row.metric_count}</td>
+                <td className="num py-2 text-right text-muted">
+                  {row.first_year ? `FY${row.first_year}–FY${row.last_year}` : "–"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <form onSubmit={addCompany} className="mt-5 flex max-w-4xl flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="c-ticker" className="mb-1 block text-xs text-faint">Ticker</label>
+            <input id="c-ticker" value={form.ticker}
+              onChange={(e) => setForm({ ...form, ticker: e.target.value.toUpperCase() })}
+              placeholder="ACME" className="w-24 rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-ink" />
+          </div>
+          <div>
+            <label htmlFor="c-name" className="mb-1 block text-xs text-faint">Company name</label>
+            <input id="c-name" value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Acme Corporation" className="w-56 rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-ink" />
+          </div>
+          <div>
+            <label htmlFor="c-cik" className="mb-1 block text-xs text-faint">SEC CIK (optional)</label>
+            <input id="c-cik" value={form.cik}
+              onChange={(e) => setForm({ ...form, cik: e.target.value.replace(/[^0-9]/g, "") })}
+              placeholder="0000000000" className="w-32 rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-ink" />
+          </div>
+          <button type="submit" disabled={saving || !form.name.trim() || !form.ticker.trim()} className={btn}>
+            {saving ? "Adding…" : "Add company"}
+          </button>
+          {notice && <span className="text-xs text-up">{notice}</span>}
+        </form>
+        <p className="mt-2 text-xs text-faint">
+          A CIK lets you load the company's filings from SEC EDGAR with
+          <span className="num"> scripts/acquire_sec.py --ticker {form.ticker || "TICKER"}</span>.
+          You can also upload PDFs for any company on the Documents page.
+        </p>
+        {error != null && <ErrorState error={error} />}
+      </Section>
+
+      <Section title="Runtime configuration">
+        <table className="w-full max-w-3xl border-collapse text-[13px]">
+          <tbody>
+            {rows.map(([label, value]) => (
+              <tr key={label} className="border-b border-line">
+                <td className="w-48 py-2.5 text-muted">{label}</td>
+                <td className="num py-2.5 text-ink">{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
 
       <Section title="Environment variables">
         <dl className="max-w-3xl space-y-2 text-[13px]">
@@ -44,7 +139,7 @@ export function Settings() {
             ["SUBQ_API_KEY", "SubQ API key (required for investigations)."],
             ["SUBQ_MODEL", "Model id, default subq-savant-1.4."],
             ["SUBQ_BASE_URL", "API base URL, default https://api.subq.ai/v1."],
-            ["FINSIGHT_CONTEXT_BUDGET", "Default context budget in tokens (400000)."],
+            ["FINSIGHT_CONTEXT_BUDGET", "Default context budget in tokens (3,872,000 - the documented max input)."],
             ["FINSIGHT_DB_PATH", "SQLite database location."],
             ["SEC_USER_AGENT", "Contact string sent to SEC EDGAR when acquiring filings."],
           ].map(([name, description]) => (

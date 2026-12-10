@@ -19,7 +19,7 @@ function Snippet({ text }: { text: string }) {
 }
 
 export function Documents() {
-  const { companies, companyId } = useCompany();
+  const { companies, companyId, refresh } = useCompany();
   const [docs, setDocs] = useState<DocumentRow[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
@@ -88,6 +88,7 @@ export function Documents() {
       setFile(null);
       setTitle("");
       setFiscalYear("");
+      refresh();
       load();
     } catch (err) {
       setError(err);

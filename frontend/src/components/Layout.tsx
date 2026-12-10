@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { useCompany, withCompany } from "../company";
 import type { OverviewData, SettingsData } from "../types";
@@ -40,6 +40,7 @@ export function Layout() {
   const { companies, companyId, setCompanyId } = useCompany();
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [settings, setSettings] = useState<SettingsData | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
     api<SettingsData>("/settings").then(setSettings).catch(() => setSettings(null));
@@ -60,7 +61,7 @@ export function Layout() {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-panel md:flex">
         <div className="px-4 pt-5 pb-4">
           <div className="text-[17px] font-semibold tracking-tight text-ink">FinSight</div>
           <select
@@ -76,10 +77,15 @@ export function Layout() {
               </option>
             ))}
           </select>
-          <div className="mt-1.5 text-[11px] text-faint">
-            {current
-              ? `${current.exchange ?? ""}${current.first_year ? ` · FY${current.first_year}–FY${current.last_year}` : ""}`
-              : "Add a company to begin"}
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-faint">
+            <span className="truncate">
+              {current
+                ? `${current.exchange ?? ""}${current.first_year ? ` · FY${current.first_year}–FY${current.last_year}` : ""}`
+                : "Add a company to begin"}
+            </span>
+            <Link to="/settings" className="shrink-0 hover:text-brass" title="Add or manage companies">
+              Add
+            </Link>
           </div>
         </div>
         <nav className="flex-1 px-2" aria-label="Main navigation">
@@ -103,11 +109,21 @@ export function Layout() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-line px-6">
-          <div className="text-[13px] text-muted">{active.label}</div>
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" onClick={() => setNavOpen((open) => !open)}
+              aria-label="Toggle navigation" aria-expanded={navOpen}
+              className="flex h-9 w-9 items-center justify-center rounded-sm text-muted hover:bg-panel2 hover:text-ink md:hidden">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                <path d={navOpen ? "M6 6l12 12M18 6L6 18" : "M4 7h16M4 12h16M4 17h16"} />
+              </svg>
+            </button>
+            <div className="truncate text-[13px] text-muted">{active.label}</div>
+          </div>
           <div className="flex items-center gap-4 text-[11px] text-faint">
             {overview && (
-              <span className="num">
+              <span className="num hidden sm:inline">
                 FY{overview.coverage.first_year}–FY{overview.coverage.last_year}
                 {overview.coverage.missing_periods.length > 0 &&
                   ` · ${overview.coverage.missing_periods.length} missing`}
@@ -119,6 +135,33 @@ export function Layout() {
             </span>
           </div>
         </header>
+
+        {navOpen && (
+          <nav aria-label="Mobile navigation"
+            className="border-b border-line bg-panel px-2 py-2 md:hidden">
+            <select
+              value={companyId ?? ""}
+              onChange={(event) => setCompanyId(Number(event.target.value))}
+              aria-label="Active company"
+              className="mb-2 w-full rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-muted"
+            >
+              {companies.length === 0 && <option value="">No companies</option>}
+              {companies.map((row) => (
+                <option key={row.id} value={row.id}>{row.ticker} · {row.name}</option>
+              ))}
+            </select>
+            {NAV.map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setNavOpen(false)}
+                className={({ isActive }) =>
+                  `flex h-9 items-center gap-2.5 rounded-sm px-3 text-[13px] ${
+                    isActive ? "bg-panel2 font-medium text-ink" : "text-muted"
+                  }`}>
+                <Icon name={item.to} />
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div key={location.pathname} className="page-in mx-auto max-w-[1400px] px-6 py-6 pb-16">
             <Outlet />

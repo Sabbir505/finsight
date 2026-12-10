@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, num, pct } from "../api";
+import { useCompany } from "../company";
 import { Chip, Empty, ErrorState, Loading, SourceLink } from "../components/UI";
 import type { EvidenceRow, InvestigationDetail as Detail } from "../types";
 
@@ -28,6 +29,7 @@ function EvidenceLine({ row }: { row: EvidenceRow }) {
 
 export function InvestigationDetail() {
   const { id } = useParams();
+  const { companies } = useCompany();
   const [data, setData] = useState<Detail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [tab, setTab] = useState<Tab>("Report");
@@ -58,6 +60,15 @@ export function InvestigationDetail() {
 
   const { investigation, response, evidence, calculations, context_run } = data;
   const running = investigation.status === "pending" || investigation.status === "running";
+  const companyIds: number[] = (() => {
+    const raw = (investigation as { company_ids?: string | null }).company_ids;
+    if (!raw) return investigation.company_id ? [investigation.company_id] : [];
+    try {
+      return JSON.parse(raw) as number[];
+    } catch {
+      return [investigation.company_id];
+    }
+  })();
   const byStatus = evidence.reduce<Record<string, number>>((acc, row) => {
     acc[row.validation_status] = (acc[row.validation_status] ?? 0) + 1;
     return acc;
@@ -258,6 +269,15 @@ export function InvestigationDetail() {
         <div className="mt-5 max-w-4xl">
           {!context_run ? <Empty>No context run recorded.</Empty> : (
             <>
+              {companyIds.length > 0 && (
+                <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-faint">
+                  Companies in context:
+                  {companyIds.map((cid) => {
+                    const row = companies.find((c) => c.id === cid);
+                    return <Chip key={cid}>{row ? row.ticker : `#${cid}`}</Chip>;
+                  })}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-x-8 gap-y-3 border-y border-line py-4 text-[13px] md:grid-cols-4">
                 <div><div className="text-xs text-faint">Model</div><div className="num mt-0.5">{context_run.model_name}</div></div>
                 <div><div className="text-xs text-faint">Input tokens</div><div className="num mt-0.5">{context_run.input_tokens?.toLocaleString()} <span className="text-[11px] text-faint">({context_run.token_source})</span></div></div>
