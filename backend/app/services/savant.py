@@ -49,6 +49,10 @@ def _headers() -> dict:
 LONG_REQUEST_S = 900.0  # observed server cutoff is ~1000s; don't retry requests that ran this long
 
 
+def _json_schema_format(schema: dict, name: str) -> dict:
+    return {"type": "json_schema", "name": name, "strict": True, "schema": schema}
+
+
 def call(
     prompt: str | None = None,
     *,
@@ -57,8 +61,15 @@ def call(
     max_output_tokens: int | None = None,
     timeout: float = 300.0,
     retries: int = 2,
+    response_schema: dict | None = None,
+    schema_name: str = "response",
 ) -> dict:
     """Call the SubQ Responses API and return the raw JSON payload.
+
+    ``response_schema`` requests native structured output (``text.format``
+    with a strict json_schema). If the deployment rejects that field with an
+    HTTP 400, the request is retried once without it so callers fall back to
+    prompt-only JSON instead of failing.
 
     Retry policy: retryable HTTP statuses and *fast* transport failures are
     retried. A transport failure that happened after the request had already
@@ -74,15 +85,25 @@ def call(
         # sent only when explicitly configured; the default request shape
         # mirrors the documented quickstart.
         payload["max_output_tokens"] = max_output_tokens
+    if response_schema is not None:
+        payload["text"] = {"format": _json_schema_format(response_schema, schema_name)}
     url = f"{config.SUBQ_BASE_URL.rstrip('/')}/responses"
     last_error: Exception | None = None
+    attempt = 0
     with httpx.Client(timeout=timeout) as client:
-        for attempt in range(retries + 1):
+        while attempt <= retries:
             attempt_start = time.time()
             try:
                 response = client.post(url, json=payload, headers=_headers())
+                if (response.status_code == 400 and "text" in payload
+                        and "format" in (response.text or "").lower()):
+                    # native structured output is not supported here: drop it
+                    # and retry once, keeping prompt-only JSON instructions
+                    payload.pop("text", None)
+                    continue
                 if response.status_code in (429, 500, 502, 503, 504) and attempt < retries:
                     time.sleep(2 * (attempt + 1))
+                    attempt += 1
                     continue
                 response.raise_for_status()
                 return response.json()
@@ -103,6 +124,7 @@ def call(
                 last_error = SavantError(message)
             if attempt < retries:
                 time.sleep(2 * (attempt + 1))
+            attempt += 1
     raise last_error or SavantError("SubQ request failed")
 
 
@@ -148,14 +170,18 @@ def structured_call(
     instructions: str | None = None,
     timeout: float = 300.0,
     max_output_tokens: int | None = None,
+    response_schema: dict | None = None,
+    schema_name: str = "response",
 ) -> tuple[dict, dict, str]:
     """Call Savant and require a JSON object.
 
     Returns (parsed, raw_response, text). Retries once with a repair
-    instruction when the first response is not valid JSON.
+    instruction when the first response is not valid JSON. ``response_schema``
+    is forwarded to :func:`call` for native structured output.
     """
     raw = call(prompt, instructions=instructions, timeout=timeout,
-               max_output_tokens=max_output_tokens)
+               max_output_tokens=max_output_tokens,
+               response_schema=response_schema, schema_name=schema_name)
     if raw.get("status") == "incomplete":
         reason = (raw.get("incomplete_details") or {}).get("reason", "unknown")
         raise SavantFormatError(
@@ -172,7 +198,8 @@ def structured_call(
             f"Previous response (truncated):\n{text[:4000]}"
         )
         raw = call(repair_prompt, instructions=instructions, timeout=timeout,
-                   max_output_tokens=max_output_tokens)
+                   max_output_tokens=max_output_tokens,
+                   response_schema=response_schema, schema_name=schema_name)
         text = extract_text(raw)
         try:
             return parse_json_response(text), raw, text

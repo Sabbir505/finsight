@@ -112,3 +112,233 @@ def test_call_fails_fast_after_long_transport_failure(monkeypatch):
     with pytest.raises(savant.SavantError, match="smaller context budget"):
         savant.call("hello", retries=2)
     assert _FakeClient.calls == 1  # no doomed retries
+
+
+def _insert_document(conn, doc_id, company_id, title, year, pages):
+    conn.execute(
+        "INSERT INTO documents(id, company_id, title, document_type, fiscal_year, content_hash, extraction_status) "
+        "VALUES (?, ?, ?, '10-K', ?, ?, 'parsed')",
+        (doc_id, company_id, title, year, f"hash-{doc_id}"),
+    )
+    for page_number, text in enumerate(pages, 1):
+        conn.execute(
+            "INSERT INTO document_pages(document_id, page_number, extracted_text, section_heading) "
+            "VALUES (?, ?, ?, 'ITEM 8. FINANCIAL STATEMENTS')",
+            (doc_id, page_number, text),
+        )
+    conn.commit()
+
+
+def test_context_coverage_modes(conn):
+    pages = [f"ITEM 8. FINANCIAL STATEMENTS revenue page {n} " + "filler " * 100
+             for n in range(1, 13)]
+    _insert_document(conn, 1, 1, "10-K FY2024", 2024, pages)
+
+    exhaustive = context.assemble_investigation_context(
+        conn, 1, "revenue", budget=100_000, mode="exhaustive")
+    exhaustive_pages = [s for s in exhaustive.sources if s.kind == "document_page"]
+    assert len(exhaustive_pages) == 12
+    receipt = context.coverage_receipt(exhaustive, "exhaustive", 12)
+    assert receipt["exhaustive"] is True
+    assert receipt["pages_supplied"] == 12
+    assert receipt["pages_total"] == 12
+    assert receipt["documents_supplied"] == 1
+    assert receipt["documents_excluded"] == 0
+
+    focused = context.assemble_investigation_context(
+        conn, 1, "revenue", budget=1500, mode="focused")
+    focused_pages = [s for s in focused.sources if s.kind == "document_page"]
+    assert 0 < len(focused_pages) < 12
+    focused_receipt = context.coverage_receipt(focused, "focused", 12)
+    assert focused_receipt["mode"] == "focused"
+    assert focused_receipt["exhaustive"] is False
+
+    hybrid = context.assemble_investigation_context(conn, 1, "revenue", budget=1500)
+    assert 0 < len([s for s in hybrid.sources if s.kind == "document_page"]) < 12
+
+
+def test_context_hybrid_prioritises_primary_company(conn):
+    conn.execute("INSERT INTO companies(name, ticker, cik) VALUES ('AMD', 'AMD', '0000002488')")
+    conn.commit()
+    _insert_document(conn, 1, 1, "NVDA 10-K FY2024", 2024,
+                     [f"revenue nvda page {n} " * 50 for n in range(1, 4)])
+    _insert_document(conn, 2, 2, "AMD 10-K FY2024", 2024,
+                     [f"revenue amd page {n} " * 50 for n in range(1, 4)])
+
+    bundle = context.assemble_investigation_context(
+        conn, [2, 1], "revenue", budget=100_000, mode="hybrid")
+    page_sources = [s for s in bundle.sources if s.kind == "document_page"]
+    assert len(page_sources) == 6
+    assert {s.document_id for s in page_sources[:3]} == {2}  # caller's first company wins
+
+
+def test_context_dedupes_identical_pages_across_years(conn):
+    shared = "ITEM 8. FINANCIAL STATEMENTS " + "risk factors boilerplate " * 40
+    _insert_document(conn, 1, 1, "10-K FY2015", 2015, [shared, "unique 2015 " * 40])
+    _insert_document(conn, 2, 1, "10-K FY2016", 2016, [shared, "unique 2016 " * 40])
+
+    bundle = context.assemble_investigation_context(
+        conn, 1, "risk factors", budget=100_000, mode="exhaustive")
+    page_sources = [s for s in bundle.sources if s.kind == "document_page"]
+    assert len(page_sources) == 3  # four pages, the identical one supplied once
+    canonical = [s for s in page_sources if "[alias: " in s.text]
+    assert len(canonical) == 1
+    assert canonical[0].fiscal_year == 2015 and canonical[0].page_number == 1
+    assert "10-K FY2016 p.1" in canonical[0].text
+    receipt = context.coverage_receipt(bundle, "exhaustive", 4)
+    assert receipt["pages_supplied"] == 4
+
+    naive = sum(savant.estimate_tokens(text) + 30
+                for text in (shared, "unique 2015 " * 40, shared, "unique 2016 " * 40))
+    digest_tokens = sum(savant.estimate_tokens(s.text)
+                        for s in bundle.sources if s.kind != "document_page")
+    assert bundle.estimated_tokens < naive + digest_tokens
+
+
+def test_context_places_most_relevant_page_last(conn):
+    _insert_document(conn, 1, 1, "10-K FY2024", 2024, [
+        "general business description " * 10,
+        "revenue revenue revenue " * 30,
+        "revenue appears once",
+    ])
+    bundle = context.assemble_investigation_context(
+        conn, 1, "revenue", budget=100_000, mode="exhaustive")
+    assert bundle.sources[0].kind == "digest"
+    page_sources = [s for s in bundle.sources if s.kind == "document_page"]
+    assert [s.page_number for s in page_sources] == [1, 3, 2]
+
+
+class _FakeResponse:
+    def __init__(self, status_code, payload=None, text=""):
+        self.status_code = status_code
+        self._payload = payload or {}
+        self.text = text
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            request = httpx.Request("POST", "https://api.subq.ai/v1/responses")
+            raise httpx.HTTPStatusError(
+                f"HTTP {self.status_code}", request=request,
+                response=httpx.Response(self.status_code, request=request, text=self.text))
+
+
+class _RecordingClient:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.payloads: list[dict] = []
+
+    def post(self, url, json=None, headers=None):
+        self.payloads.append(dict(json) if json is not None else None)
+        return self.responses.pop(0)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_call_sends_native_json_schema(monkeypatch):
+    monkeypatch.setattr(config, "SUBQ_API_KEY", "test")
+    client = _RecordingClient([_FakeResponse(200, {"output_text": '{"ok": true}'})])
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: client)
+
+    assert savant.call("hello", response_schema={"type": "object"},
+                       schema_name="plan") == {"output_text": '{"ok": true}'}
+    assert client.payloads[0]["text"] == {
+        "format": {"type": "json_schema", "name": "plan", "strict": True,
+                   "schema": {"type": "object"}}
+    }
+
+
+def test_structured_call_falls_back_when_json_schema_rejected(monkeypatch):
+    monkeypatch.setattr(config, "SUBQ_API_KEY", "test")
+    client = _RecordingClient([
+        _FakeResponse(400, text='Invalid request: unsupported field "text.format"'),
+        _FakeResponse(200, {"output_text": '{"sub_questions": ["a", "b", "c"]}'}),
+    ])
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: client)
+
+    parsed, _raw, _text = savant.structured_call(
+        "plan", response_schema={"type": "object"}, schema_name="plan")
+    assert parsed == {"sub_questions": ["a", "b", "c"]}
+    assert len(client.payloads) == 2
+    assert "text" in client.payloads[0]
+    assert "text" not in client.payloads[1]
+
+
+def test_call_does_not_fall_back_for_unrelated_400(monkeypatch):
+    monkeypatch.setattr(config, "SUBQ_API_KEY", "test")
+    client = _RecordingClient([_FakeResponse(400, text="unknown model")])
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: client)
+
+    with pytest.raises(savant.SavantError):
+        savant.call("hello", response_schema={"type": "object"}, retries=0)
+    assert len(client.payloads) == 1
+
+
+def test_run_investigation_multi_pass_with_plan(conn, monkeypatch):
+    investigation_id = investigations.create_investigation(conn, 1, "How did revenue evolve?")
+    calls = []
+
+    def fake_structured_call(prompt, **kwargs):
+        calls.append({"prompt": prompt, **kwargs})
+        if len(calls) == 1:
+            plan = {"sub_questions": ["What changed?", "Why did it change?", "How large was it?"]}
+            return plan, {"usage": {"input_tokens": 50, "output_tokens": 5}}, json.dumps(plan)
+        report = {"executive_summary": "Revenue evolved.", "claims": []}
+        return report, {"usage": {"input_tokens": 100, "output_tokens": 10}}, json.dumps(report)
+
+    monkeypatch.setattr(savant, "structured_call", fake_structured_call)
+
+    result = investigations.run_investigation(conn, investigation_id)
+    assert result["status"] == "completed"
+    assert len(calls) == 2
+    assert calls[0]["max_output_tokens"] == 2000
+    assert calls[0]["response_schema"]["properties"]["sub_questions"]["maxItems"] == 6
+    assert "What changed?" in calls[1]["prompt"]
+
+    steps = conn.execute(
+        "SELECT status, payload, result FROM ingestion_jobs "
+        "WHERE job_type = 'investigation_step' ORDER BY id").fetchall()
+    assert [step["status"] for step in steps] == ["completed", "completed", "completed"]
+    payloads = [json.loads(step["payload"]) for step in steps]
+    assert [payload["pass"] for payload in payloads] == ["P0", "P1", "P2"]
+    assert payloads[0]["route"] == "trend"
+    assert payloads[0]["status"] == "completed"
+    assert json.loads(steps[1]["result"])["output"]["sub_questions"][0] == "What changed?"
+
+    context_run = conn.execute(
+        "SELECT * FROM context_runs WHERE investigation_id = ?", (investigation_id,)).fetchone()
+    meta = json.loads(context_run["sources_meta"])
+    assert meta["coverage_receipt"]["mode"] == "hybrid"
+    assert meta["coverage_receipt"]["pages_total"] == 0
+    assert context_run["document_count"] == 0
+
+
+def test_run_investigation_continues_when_plan_fails(conn, monkeypatch):
+    investigation_id = investigations.create_investigation(conn, 1, "Compare margins")
+    calls = []
+
+    def fake_structured_call(prompt, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise savant.SavantError("plan pass exploded")
+        report = {"executive_summary": "Report still written.", "claims": []}
+        return report, {"usage": {"input_tokens": 1, "output_tokens": 1}}, json.dumps(report)
+
+    monkeypatch.setattr(savant, "structured_call", fake_structured_call)
+
+    result = investigations.run_investigation(conn, investigation_id)
+    assert result["status"] == "completed"
+    steps = conn.execute(
+        "SELECT status, payload FROM ingestion_jobs "
+        "WHERE job_type = 'investigation_step' ORDER BY id").fetchall()
+    assert [step["status"] for step in steps] == ["completed", "failed", "completed"]
+    plan_payload = json.loads(steps[1]["payload"])
+    assert plan_payload["pass"] == "P1"
+    assert plan_payload["status"] == "failed"
+    assert json.loads(steps[0]["payload"])["route"] == "comparison"

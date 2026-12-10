@@ -21,6 +21,12 @@ class Claim(BaseModel):
     claim_type: Literal["FACT", "CALCULATION", "INFERENCE", "CHECK"]
     evidence_ids: list[str] = Field(default_factory=list)
     confidence: float | None = None
+    entity: str | None = None
+    period: str | None = None
+    metric: str | None = None
+    value: float | None = None
+    unit: str | None = None
+    supporting_quote: str | None = None
 
 
 class ResearchResponse(BaseModel):

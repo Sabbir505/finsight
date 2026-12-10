@@ -24,6 +24,12 @@ Updated: 2026-12-10
 - [x] All five benchmark scenarios (A-E) completed successfully with real API runs; metrics recorded in `benchmarks/` and `DEVELOPMENT.md`.
 - [x] Multi-company support: company registry + switcher, per-company ingestion/extraction/events/statements, multi-company context assembly for investigations, and a Compare workspace (NVIDIA + AMD loaded from SEC EDGAR as proof; AMD 5 annual reports).
 - [x] Arbitrary document uploads attached to an existing company or a new one created on the fly.
+- [x] Trust layer: typed atomic claims (entity/period/metric/value/unit/quote), structured calculation matching, entity/period source checks, `contradictory` validation status (48+ tests).
+- [x] Context modes (exhaustive/hybrid/focused) with a persisted coverage receipt, cross-year page dedupe with stable [S#] aliases, relevance-last ordering.
+- [x] Native `json_schema` structured output with graceful fallback; resumable multi-pass skeleton (route -> plan -> report) checkpointed in SQLite.
+- [x] Contradiction candidate engine (metric restatements, statement-vs-outcome) at `GET /api/contradictions`.
+- [x] Claim-ledger UI, coverage receipt panel, contradictions section, peer divergence view.
+- [x] Accuracy harness (`scripts/evaluate_accuracy.py`): deterministic 50/50 (100%), live numeric QA 10/10 (100%) with subq-savant-1.4 - see `docs/ACCURACY.md`.
 
 ## In progress / next
 

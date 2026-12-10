@@ -8,7 +8,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 
 from ..db import row_to_dict
-from ..services import calculations
+from ..services import calculations, contradictions
 from .deps import get_company, get_conn
 
 router = APIRouter(prefix="/api", tags=["financials"])
@@ -128,3 +128,10 @@ def management_statements(conn: sqlite3.Connection = Depends(get_conn),
         params.append(category)
     sql += " ORDER BY d.fiscal_year, s.source_page"
     return [row_to_dict(r) for r in conn.execute(sql, params)]
+
+
+@router.get("/contradictions")
+def contradiction_candidates(conn: sqlite3.Connection = Depends(get_conn),
+                             company: sqlite3.Row = Depends(get_company)) -> list[dict]:
+    """Deterministic contradiction candidates (no LLM) for one company."""
+    return contradictions.generate_candidates(conn, company_id=company["id"])

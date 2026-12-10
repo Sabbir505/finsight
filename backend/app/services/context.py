@@ -32,6 +32,8 @@ SECTION_PRIORITY = [
     (re.compile(r"item\s*6|selected financial", re.I), 2),
 ]
 
+COVERAGE_MODES = ("exhaustive", "hybrid", "focused")
+
 
 def question_terms(question: str) -> list[str]:
     words = re.findall(r"[a-zA-Z][a-zA-Z0-9\-]{3,}", question.lower())
@@ -167,12 +169,46 @@ def _statement_digest(conn: sqlite3.Connection, companies: list[sqlite3.Row], li
     return "MANAGEMENT STATEMENTS (forward-looking sentences from 10-K MD&A)\n" + "\n".join(lines)
 
 
+def _normalized_text(text: str) -> str:
+    """Whitespace-collapsed text used to recognise repeated pages across years."""
+    return " ".join(text.split())
+
+
+def coverage_receipt(bundle: ContextBundle, mode: str, pages_total: int) -> dict:
+    """What the bundle actually covers - exhaustiveness as a visible output.
+
+    Pages whose text was deduplicated are counted as supplied through their
+    ``[alias: ...]`` line on the canonical source, so the receipt still
+    accounts for every page.
+    """
+    page_sources = [s for s in bundle.sources if s.kind == "document_page"]
+    aliases = sum(s.text.count("[alias: ") for s in page_sources)
+    pages_supplied = len(page_sources) + aliases
+    return {
+        "mode": mode,
+        "pages_supplied": pages_supplied,
+        "pages_total": pages_total,
+        "documents_supplied": bundle.document_count,
+        "documents_excluded": len(bundle.excluded_documents),
+        "estimated_tokens": bundle.estimated_tokens,
+        "budget": bundle.context_budget,
+        "exhaustive": bool(
+            mode == "exhaustive"
+            and not bundle.excluded_documents
+            and pages_supplied >= pages_total
+        ),
+    }
+
+
 def assemble_investigation_context(
     conn: sqlite3.Connection,
     company_ids: list[int] | int,
     question: str,
     budget: int | None = None,
+    mode: str = "hybrid",
 ) -> ContextBundle:
+    if mode not in COVERAGE_MODES:
+        raise ValueError(f"unknown coverage mode {mode!r}; expected one of {COVERAGE_MODES}")
     budget = budget or config.CONTEXT_BUDGET_TOKENS
     ids = [company_ids] if isinstance(company_ids, int) else list(company_ids)
     companies = _companies(conn, ids)
@@ -198,7 +234,7 @@ def assemble_investigation_context(
     terms = question_terms(question)
     placeholders = ",".join("?" for _ in ids)
     docs = conn.execute(
-        f"SELECT d.id, d.title, d.fiscal_year, c.ticker FROM documents d "
+        f"SELECT d.id, d.company_id, d.title, d.fiscal_year, c.ticker FROM documents d "
         f"JOIN companies c ON c.id = d.company_id WHERE d.company_id IN ({placeholders}) "
         f"AND d.document_type IN ('10-K', 'upload') ORDER BY d.fiscal_year DESC",
         ids,
@@ -217,22 +253,65 @@ def assemble_investigation_context(
             score = _section_priority(page["section_heading"]) * 10 + min(hits, 60)
             candidates.append((score, doc["id"], page["page_number"], page, doc))
 
-    candidates.sort(key=lambda c: (-c[0], -(c[4]["fiscal_year"] or 0), c[2]))
-    selected: list[tuple[int, int, sqlite3.Row, sqlite3.Row]] = []
-    for score, doc_id, page_number, page, doc in candidates:
+    company_rank = {company_id: rank for rank, company_id in enumerate(ids)}
+    if mode == "exhaustive":
+        # every page of every selected document, in chronological reading order
+        ordered = sorted(candidates, key=lambda c: (
+            company_rank.get(c[4]["company_id"], len(company_rank)),
+            c[4]["fiscal_year"] or 0, c[4]["id"], c[2]))
+    elif mode == "hybrid":
+        # all pages of the primary company first (most relevant first), then
+        # the ranked pages of the peer companies
+        primary_id = ids[0]
+        ordered = sorted(candidates, key=lambda c: (
+            0 if c[4]["company_id"] == primary_id else 1,
+            -c[0], -(c[4]["fiscal_year"] or 0), c[2]))
+    else:  # focused: pure ranking
+        ordered = sorted(candidates, key=lambda c: (
+            -c[0], -(c[4]["fiscal_year"] or 0), c[2]))
+
+    selected: list[tuple[float, int, int, sqlite3.Row, sqlite3.Row]] = []
+    seen_pages: dict[str, tuple[int, int]] = {}
+    aliases: dict[tuple[int, int], list[str]] = {}
+    for score, doc_id, page_number, page, doc in ordered:
+        normalized = _normalized_text(page["extracted_text"])
+        if normalized and normalized in seen_pages:
+            # identical page already supplied: keep the canonical [S#] and
+            # record this occurrence as an alias instead of a second source
+            canonical = seen_pages[normalized]
+            alias = f"[alias: {doc['title']} p.{page_number}]"
+            alias_cost = savant.estimate_tokens(alias)
+            if used + alias_cost <= budget:
+                aliases.setdefault(canonical, []).append(alias)
+                used += alias_cost
+            continue
         cost = savant.estimate_tokens(page["extracted_text"]) + 30
         if used + cost > budget:
             continue
         used += cost
-        selected.append((doc_id, page_number, page, doc))
+        if normalized:
+            seen_pages[normalized] = (doc_id, page_number)
+        selected.append((score, doc_id, page_number, page, doc))
 
-    selected.sort(key=lambda item: (item[3]["fiscal_year"] or 0, item[1]))
-    for doc_id, page_number, page, doc in selected:
-        add("document_page", page["extracted_text"], document_id=doc_id,
+    # Order for the middle: keep documents grouped per company and
+    # chronological, but inside each document put the weakest page first and
+    # the most relevant page last (closest to the question).
+    selected.sort(key=lambda item: (
+        company_rank.get(item[4]["company_id"], len(company_rank)),
+        item[4]["fiscal_year"] or 0,
+        item[4]["id"],
+        item[0],
+        item[2],
+    ))
+    for score, doc_id, page_number, page, doc in selected:
+        text = page["extracted_text"]
+        for alias in aliases.get((doc_id, page_number), []):
+            text = text.rstrip() + "\n" + alias
+        add("document_page", text, document_id=doc_id,
             document_title=doc["title"], page_number=page_number,
             section_heading=page["section_heading"], fiscal_year=doc["fiscal_year"])
 
-    included_doc_ids = {item[0] for item in selected}
+    included_doc_ids = {item[1] for item in selected}
     excluded = [doc["title"] for doc in docs if doc["id"] not in included_doc_ids]
     periods = sorted({doc["fiscal_year"] for doc in docs
                       if doc["id"] in included_doc_ids and doc["fiscal_year"]})

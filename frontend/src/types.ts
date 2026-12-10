@@ -69,6 +69,7 @@ export interface Relationship {
 export interface InvestigationRow {
   id: number;
   company_id: number;
+  company_ids?: string | null;
   title: string;
   research_question: string;
   status: "pending" | "running" | "completed" | "failed";
@@ -99,6 +100,27 @@ export interface Claim {
   claim_type: "FACT" | "CALCULATION" | "INFERENCE" | "CHECK";
   evidence_ids: string[];
   confidence: number | null;
+  entity?: string | null;
+  period?: string | null;
+  metric?: string | null;
+  value?: string | number | null;
+  unit?: string | null;
+  supporting_quote?: string | null;
+}
+
+export interface Contradiction {
+  /** The deterministic API uses hashed string ids; numeric ids are also accepted. */
+  id: number | string;
+  contradiction_type: string;
+  severity: string;
+  claim_a: string;
+  claim_b: string;
+  evidence_a?: string | null;
+  evidence_b?: string | null;
+  explanation?: string | null;
+  could_be_legitimate: boolean;
+  source_document_id?: number | null;
+  source_page?: number | null;
 }
 
 export interface ResearchResponse {
@@ -136,6 +158,16 @@ export interface ContextRun {
     estimated_context_tokens: number;
     context_utilization: number;
     evidence_summary: Record<string, unknown>;
+    coverage_receipt?: {
+      mode: string;
+      pages_supplied: number;
+      pages_total: number;
+      documents_supplied: number;
+      documents_excluded: string[];
+      estimated_tokens: number;
+      budget: number;
+      exhaustive: boolean;
+    };
   } | null;
 }
 

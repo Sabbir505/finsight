@@ -25,6 +25,41 @@ interface CompareData {
 
 const COLORS = ["#a8863f", "#6d8f7b", "#6b7f93", "#a26a5b", "#8a8456", "#5f7a8a"];
 
+const FAMILIES = [
+  { key: "revenue", label: "Revenue", format: (value: number) => usd(value) },
+  { key: "gross_margin", label: "Gross margin", format: (value: number) => pct(value) },
+  { key: "operating_margin", label: "Operating margin", format: (value: number) => pct(value) },
+] as const;
+
+type FamilyKey = (typeof FAMILIES)[number]["key"];
+
+function latestMetric(values: Record<string, number> | undefined): { year: number; value: number } | null {
+  if (!values) return null;
+  let latest: { year: number; value: number } | null = null;
+  for (const [key, value] of Object.entries(values)) {
+    const year = Number(key);
+    if (!Number.isFinite(year) || typeof value !== "number" || !Number.isFinite(value)) continue;
+    if (!latest || year > latest.year) latest = { year, value };
+  }
+  return latest;
+}
+
+function divergenceRows(seriesList: CompareSeries[], family: FamilyKey) {
+  const rows = seriesList.flatMap((series, index) => {
+    const latest = latestMetric(series[family]);
+    if (!latest) return [];
+    return [{
+      ...latest,
+      companyId: series.company_id,
+      ticker: series.ticker,
+      color: COLORS[index % COLORS.length],
+    }];
+  });
+  rows.sort((a, b) => b.value - a.value);
+  const scale = Math.max(...rows.map((row) => Math.abs(row.value)), Number.EPSILON);
+  return rows.map((row) => ({ ...row, width: Math.min(100, (Math.abs(row.value) / scale) * 100) }));
+}
+
 function cagr(series: CompareSeries): number | null {
   if (!series.first_year || !series.last_year || series.last_year <= series.first_year) return null;
   const start = series.revenue[series.first_year];
@@ -154,6 +189,40 @@ export function Compare() {
               </table>
             </div>
           </Section>
+
+          {data.series.length > 1 && (
+            <Section title="Peer divergence" aside="latest value per company · bars scaled within each family">
+              <div className="grid gap-x-10 gap-y-6 md:grid-cols-3">
+                {FAMILIES.map((family) => {
+                  const rows = divergenceRows(data.series, family.key);
+                  if (rows.length === 0) return null;
+                  return (
+                    <div key={family.key}>
+                      <div className="mb-1 text-xs text-muted">{family.label}</div>
+                      <ul>
+                        {rows.map((row) => (
+                          <li key={row.companyId} className="border-b border-line/60 py-1.5 last:border-b-0">
+                            <div className="flex items-baseline justify-between gap-2 text-xs">
+                              <span className="flex items-center gap-1.5 text-muted">
+                                <span className="h-1 w-1 rounded-full" style={{ background: row.color }} aria-hidden="true" />
+                                {row.ticker}
+                                <span className="num text-[10px] text-faint">FY{row.year}</span>
+                              </span>
+                              <span className="num text-ink">{family.format(row.value)}</span>
+                            </div>
+                            <div className="mt-1 h-[3px] w-full overflow-hidden bg-panel2" aria-hidden="true">
+                              <div className="h-full"
+                                style={{ width: `${row.width}%`, background: row.value < 0 ? "var(--color-down)" : "var(--color-brass)" }} />
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            </Section>
+          )}
         </>
       )}
 
