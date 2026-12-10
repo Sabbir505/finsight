@@ -1,8 +1,8 @@
 """Acquire filings and XBRL company facts from SEC EDGAR for any company.
 
 Usage:
-    python scripts/acquire_sec.py --ticker NVDA --max-years 15
-    python scripts/acquire_sec.py --ticker AMD --max-years 5 --forms 10-K
+    python scripts/acquire_sec.py --ticker NVDA --max-years 10
+    python scripts/acquire_sec.py --ticker AMD --max-years 10 --forms 10-K
 
 Writes:
     data/filings/<TICKER>/manifest.json   filing references (metadata)
@@ -27,7 +27,7 @@ from app.services import edgar  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ticker", default=config.NVIDIA_TICKER)
-    parser.add_argument("--max-years", type=int, default=15)
+    parser.add_argument("--max-years", type=int, default=10)
     parser.add_argument("--forms", default="10-K")
     args = parser.parse_args()
     forms = tuple(f.strip() for f in args.forms.split(",") if f.strip())

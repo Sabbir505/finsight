@@ -153,7 +153,7 @@ def download_filing(ref: FilingRef, cik: str, dest_dir: Path) -> Path:
     return dest
 
 
-def select_annual_filings(refs: list[FilingRef], max_years: int = 15) -> list[FilingRef]:
+def select_annual_filings(refs: list[FilingRef], max_years: int = 10) -> list[FilingRef]:
     """One 10-K per fiscal year (latest filing wins), newest max_years."""
     by_year: dict[int, FilingRef] = {}
     for ref in refs:

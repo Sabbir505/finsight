@@ -59,11 +59,12 @@ export function DocumentViewer() {
             {doc.pages.map((p) => (
               <li key={p.page_number}>
                 <button onClick={() => go(p.page_number)}
-                  className={`flex w-full items-baseline gap-2 rounded-sm px-2 py-0.5 text-left text-[11px] ${
+                  title={p.section_heading ?? `Page ${p.page_number}`}
+                  className={`flex h-6 w-full items-center gap-2 rounded-sm px-2 text-left text-[11px] leading-none ${
                     p.page_number === pageNumber ? "bg-panel2 text-brass" : "text-muted hover:text-ink"
                   }`}>
-                  <span className="num w-8 shrink-0">{p.page_number}</span>
-                  <span className="truncate">{p.section_heading ?? " "}</span>
+                  <span className="num w-7 shrink-0 text-right">{p.page_number}</span>
+                  <span className="truncate">{p.section_heading ?? `Page ${p.page_number} · ${(p.text_length / 1000).toFixed(1)}k chars`}</span>
                 </button>
               </li>
             ))}

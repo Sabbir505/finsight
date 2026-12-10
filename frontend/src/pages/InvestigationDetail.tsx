@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, num, pct } from "../api";
+import { api, compactNum, num, pct } from "../api";
 import { useCompany } from "../company";
 import { Chip, Empty, ErrorState, Loading, SourceLink } from "../components/UI";
 import type { Claim, Contradiction, EvidenceRow, InvestigationDetail as Detail, InvestigationRow } from "../types";
@@ -134,7 +134,9 @@ export function InvestigationDetail() {
         })}
         {running && <span className="animate-pulse text-brass">Savant is investigating…</span>}
         {investigation.context_tokens != null && (
-          <span className="num">{investigation.context_tokens.toLocaleString()} input · {investigation.output_tokens?.toLocaleString() ?? "–"} output tokens</span>
+          <span className="num" title={`${investigation.context_tokens.toLocaleString()} input / ${investigation.output_tokens?.toLocaleString() ?? "–"} output tokens`}>
+            {compactNum(investigation.context_tokens)} input · {compactNum(investigation.output_tokens)} output tokens
+          </span>
         )}
         {investigation.status === "completed" && (
           <a href={`/api/investigations/${investigation.id}/report.pdf`} className="ml-auto text-brass hover:underline">
@@ -458,19 +460,19 @@ export function InvestigationDetail() {
               )}
               <div className="grid grid-cols-2 gap-x-8 gap-y-3 border-y border-line py-4 text-[13px] md:grid-cols-4">
                 <div><div className="text-xs text-faint">Model</div><div className="num mt-0.5">{context_run.model_name}</div></div>
-                <div><div className="text-xs text-faint">Input tokens</div><div className="num mt-0.5">{context_run.input_tokens?.toLocaleString()} <span className="text-[11px] text-faint">({context_run.token_source})</span></div></div>
-                <div><div className="text-xs text-faint">Output tokens</div><div className="num mt-0.5">{context_run.output_tokens?.toLocaleString()}</div></div>
+                <div><div className="text-xs text-faint">Input tokens</div><div className="num mt-0.5" title={context_run.input_tokens?.toLocaleString()}>{compactNum(context_run.input_tokens)} <span className="text-[11px] text-faint">({context_run.token_source})</span></div></div>
+                <div><div className="text-xs text-faint">Output tokens</div><div className="num mt-0.5" title={context_run.output_tokens?.toLocaleString()}>{compactNum(context_run.output_tokens)}</div></div>
                 <div><div className="text-xs text-faint">Documents supplied</div><div className="num mt-0.5">{context_run.document_count}</div></div>
                 <div><div className="text-xs text-faint">Assembly</div><div className="num mt-0.5">{context_run.assembly_ms?.toLocaleString() ?? "–"} ms</div></div>
-                <div><div className="text-xs text-faint">Response</div><div className="num mt-0.5">{context_run.response_ms?.toLocaleString() ?? "–"} ms</div></div>
-                <div><div className="text-xs text-faint">Budget</div><div className="num mt-0.5">{context_run.context_budget.toLocaleString()}</div></div>
+                <div><div className="text-xs text-faint">Response</div><div className="num mt-0.5">{compactNum(context_run.response_ms)}ms</div></div>
+                <div><div className="text-xs text-faint">Budget</div><div className="num mt-0.5" title={context_run.context_budget.toLocaleString()}>{compactNum(context_run.context_budget)}</div></div>
                 <div><div className="text-xs text-faint">Context utilization</div><div className="num mt-0.5">{context_run.sources_meta ? pct(context_run.sources_meta.context_utilization) : "–"}</div></div>
               </div>
 
               <div className="mt-4">
                 <div className="mb-1 flex justify-between text-xs text-faint">
                   <span>Context budget usage</span>
-                  <span className="num">{context_run.sources_meta?.estimated_context_tokens.toLocaleString()} / {context_run.context_budget.toLocaleString()} est. tokens</span>
+                  <span className="num">{compactNum(context_run.sources_meta?.estimated_context_tokens)} / {compactNum(context_run.context_budget)} est. tokens</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-sm bg-panel2">
                   <div className="h-full bg-brass" style={{ width: `${Math.min(100, (context_run.sources_meta?.context_utilization ?? 0) * 100)}%` }} />

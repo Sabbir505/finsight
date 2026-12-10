@@ -51,6 +51,17 @@ export function num(value: number | null | undefined): string {
   return value.toLocaleString("en-US");
 }
 
+/** Compact token/quantity label: 20k, 1.6M, 2.4B. Exact value goes in the title attribute. */
+export function compactNum(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "–";
+  const abs = Math.abs(value);
+  const trim = (n: number) => String(Number(n.toFixed(1)));
+  if (abs >= 1e9) return `${trim(value / 1e9)}B`;
+  if (abs >= 1e6) return `${trim(value / 1e6)}M`;
+  if (abs >= 1e3) return `${trim(value / 1e3)}k`;
+  return String(value);
+}
+
 export function titleCase(value: string): string {
   return value.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }

@@ -20,6 +20,7 @@ PAGES = [
     ("overview", "/"),
     ("financials", "/financials"),
     ("compare", "/compare"),
+    ("evaluation", "/evaluation"),
     ("events", "/events"),
     ("accountability", "/accountability"),
     ("investigations", "/investigations"),

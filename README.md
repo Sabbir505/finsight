@@ -85,8 +85,8 @@ To acquire the filings from scratch:
 
 ```powershell
 # any ticker, any number of companies
-python scripts/acquire_sec.py --ticker NVDA --max-years 15
-python scripts/acquire_sec.py --ticker AMD --max-years 5
+python scripts/acquire_sec.py --ticker NVDA --max-years 10
+python scripts/acquire_sec.py --ticker AMD --max-years 10
 
 # register companies that are not discovered from a manifest
 python backend/manage.py add-company --name "Advanced Micro Devices" --ticker AMD --cik 0000002488

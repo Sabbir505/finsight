@@ -14,6 +14,7 @@ const NAV = [
   { to: "/investigations", label: "Investigations" },
   { to: "/documents", label: "Documents" },
   { to: "/reports", label: "Research reports" },
+  { to: "/evaluation", label: "Evaluation" },
   { to: "/settings", label: "Settings" },
 ];
 
@@ -27,6 +28,7 @@ function Icon({ name }: { name: string }) {
     "/investigations": "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 21 21",
     "/documents": "M6 2h8l5 5v15H6zM14 2v6h5M9 13h7M9 17h7",
     "/reports": "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
+    "/evaluation": "M12 13l4-4M4 19a8 8 0 1 1 16 0M12 19h.01",
     "/settings": "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4",
   };
   return (
