@@ -1,3 +1,8 @@
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
 @import "tailwindcss";
 
 @theme {
@@ -11,12 +16,11 @@
   --color-faint: #6b747d;
   --color-brass: #c8a45c;
   --color-brass-dim: #7d6a3f;
-  --color-up: #6fae8a;
-  --color-down: #c96a5f;
-  --color-info: #7d9ec4;
-  --font-sans: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
-  --font-serif: Georgia, "Times New Roman", serif;
-  --font-mono: "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
+  --color-up: #8fae9b;
+  --color-down: #c08575;
+  --color-info: #8b9fb5;
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
 }
 
 html, body, #root { height: 100%; }
@@ -44,7 +48,7 @@ body {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
-.page-in { animation: page-in 220ms ease-out; }
+.page-in { animation: page-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 @media (prefers-reduced-motion: reduce) {
   .page-in { animation: none; }
 }

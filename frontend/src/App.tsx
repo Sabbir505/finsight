@@ -13,7 +13,7 @@ import { Settings } from "./pages/Settings";
 function NotFound() {
   return (
     <div className="py-16 text-center">
-      <div className="font-serif text-2xl text-ink">Page not found</div>
+      <div className="text-2xl font-medium text-ink">Page not found</div>
       <Link to="/" className="mt-2 inline-block text-sm text-brass hover:underline">Back to overview</Link>
     </div>
   );

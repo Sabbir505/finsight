@@ -89,8 +89,8 @@ export function FinancialHistory() {
           <Chart height={240} ariaLabel="Margin chart"
             option={marginOption(years, [
               { name: "Gross", color: "#c8a45c", values: years.map((y) => derivedByYear.get(y)?.gross_margin ?? null) },
-              { name: "Operating", color: "#6fae8a", values: years.map((y) => derivedByYear.get(y)?.operating_margin ?? null) },
-              { name: "Net", color: "#7d9ec4", values: years.map((y) => derivedByYear.get(y)?.net_margin ?? null) },
+              { name: "Operating", color: "#8fae9b", values: years.map((y) => derivedByYear.get(y)?.operating_margin ?? null) },
+              { name: "Net", color: "#8b9fb5", values: years.map((y) => derivedByYear.get(y)?.net_margin ?? null) },
             ])} />
         </Section>
         <Section title="Free cash flow" aside="operating cash flow − capex">

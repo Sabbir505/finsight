@@ -24,8 +24,8 @@ function Icon({ name }: { name: string }) {
     "/settings": "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4",
   };
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
       className="shrink-0">
       <path d={paths[name] ?? paths["/"]} />
     </svg>
@@ -48,11 +48,9 @@ export function Layout() {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-panel">
-        <div className="px-5 pt-5 pb-4">
-          <div className="font-serif text-[19px] tracking-tight text-ink">
-            Fin<span className="italic text-brass">Sight</span>
-          </div>
+      <aside className="flex w-56 shrink-0 flex-col border-r border-line bg-panel">
+        <div className="px-4 pt-5 pb-4">
+          <div className="text-[17px] font-semibold tracking-tight text-ink">FinSight</div>
           <div className="mt-1 text-[11px] text-faint">
             {overview ? `${overview.company.ticker} · ${overview.company.exchange ?? "NASDAQ"}` : "NVIDIA · NVDA"}
           </div>
@@ -61,7 +59,7 @@ export function Layout() {
           {NAV.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end}
               className={({ isActive }) =>
-                `mb-0.5 flex items-center gap-2.5 rounded-sm border-l-2 px-3 py-1.5 text-[13px] transition-colors ${
+                `mb-0.5 flex h-9 items-center gap-2.5 rounded-sm border-l-2 px-3 text-[13px] transition-colors ${
                   isActive
                     ? "border-brass bg-panel2 text-ink"
                     : "border-transparent text-muted hover:bg-panel2/60 hover:text-ink"
@@ -71,14 +69,14 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="border-t border-line px-5 py-3 text-[11px] leading-5 text-faint">
+        <div className="border-t border-line px-4 py-3 text-[11px] leading-5 text-faint">
           <div>{settings?.model ?? "subq-savant-1.4"}</div>
           <div>{(settings?.context_budget ?? 400000).toLocaleString()} token budget</div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-6">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-line px-6">
           <div className="text-[13px] text-muted">{active.label}</div>
           <div className="flex items-center gap-4 text-[11px] text-faint">
             {overview && (
@@ -89,8 +87,8 @@ export function Layout() {
               </span>
             )}
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-up" aria-hidden="true" />
-              Savant connected
+              <span className={`h-1.5 w-1.5 rounded-full ${settings?.api_key_configured ? "bg-up" : "bg-down"}`} aria-hidden="true" />
+              {settings ? (settings.api_key_configured ? "Savant ready" : "Savant key missing") : "SubQ Savant"}
             </span>
           </div>
         </header>

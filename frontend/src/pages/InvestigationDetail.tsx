@@ -70,7 +70,7 @@ export function InvestigationDetail() {
         <span>/</span>
         <span>#{investigation.id}</span>
       </div>
-      <h1 className="max-w-4xl font-serif text-[22px] leading-8 text-ink">{investigation.research_question}</h1>
+      <h1 className="max-w-4xl text-[18px] font-medium leading-7 text-ink">{investigation.research_question}</h1>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-faint">
         <Chip tone={investigation.status}>{investigation.status}</Chip>
         {running && <span className="animate-pulse text-brass">Savant is investigating…</span>}

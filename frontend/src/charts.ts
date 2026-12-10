@@ -1,24 +1,25 @@
 import type { EChartsOption } from "echarts";
 
-const AXIS = "#98a1aa";
-const LINE = "#262c33";
+const AXIS = "#8b949d";
+const LINE = "#242a31";
 const BRASS = "#c8a45c";
-const UP = "#6fae8a";
-const DOWN = "#c96a5f";
-const INFO = "#7d9ec4";
+const UP = "#8fae9b";
+const DOWN = "#c08575";
+const INFO = "#8b9fb5";
+const FONT = "IBM Plex Sans, Segoe UI, system-ui, sans-serif";
 
 const base: EChartsOption = {
   backgroundColor: "transparent",
-  textStyle: { fontFamily: "Segoe UI, system-ui, sans-serif", color: AXIS, fontSize: 11 },
+  textStyle: { fontFamily: FONT, color: AXIS, fontSize: 11 },
   grid: { left: 52, right: 18, top: 28, bottom: 28 },
   tooltip: {
     backgroundColor: "#1a1e23",
     borderColor: LINE,
-    textStyle: { color: "#e8eaed", fontSize: 12 },
+    textStyle: { color: "#e8eaed", fontSize: 12, fontFamily: FONT },
     valueFormatter: (value) => (typeof value === "number" ? value.toLocaleString("en-US") : String(value)),
   },
   legend: {
-    textStyle: { color: AXIS, fontSize: 11 },
+    textStyle: { color: AXIS, fontSize: 11, fontFamily: FONT },
     icon: "roundRect",
     itemWidth: 10,
     itemHeight: 3,
@@ -34,12 +35,12 @@ function axis(years: number[]) {
       data: years.map(String),
       axisLine: { lineStyle: { color: LINE } },
       axisTick: { show: false },
-      axisLabel: { color: AXIS, formatter: (v: string) => `FY${v}` },
+      axisLabel: { color: AXIS, fontFamily: FONT, formatter: (v: string) => `FY${v}` },
     },
     yAxis: {
       type: "value" as const,
-      splitLine: { lineStyle: { color: LINE, type: "dashed" as const } },
-      axisLabel: { color: AXIS },
+      splitLine: { lineStyle: { color: LINE } },
+      axisLabel: { color: AXIS, fontFamily: FONT },
     },
   };
 }
@@ -55,21 +56,13 @@ export function revenueOption(years: number[], values: number[]): EChartsOption 
       data: values.map((v) => v / 1e9),
       smooth: false,
       symbol: "circle",
-      symbolSize: 5,
+      symbolSize: 4,
       lineStyle: { color: BRASS, width: 2 },
       itemStyle: { color: BRASS },
-      areaStyle: {
-        color: {
-          type: "linear", x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [
-            { offset: 0, color: "rgba(200,164,92,0.22)" },
-            { offset: 1, color: "rgba(200,164,92,0.0)" },
-          ],
-        },
-      },
+      areaStyle: { color: "rgba(200,164,92,0.07)" },
       tooltip: { valueFormatter: (v) => `$${Number(v).toFixed(1)}B` },
     }],
-    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, formatter: (v: number) => `$${v}B` } },
+    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, fontFamily: FONT, formatter: (v: number) => `$${v}B` } },
   };
 }
 
@@ -85,12 +78,12 @@ export function marginOption(
       name: s.name,
       type: "line" as const,
       data: s.values.map((v) => (v === null ? null : Number(v))),
-      symbolSize: 4,
+      symbolSize: 3,
       connectNulls: false,
-      lineStyle: { color: s.color, width: 1.8 },
+      lineStyle: { color: s.color, width: 1.6 },
       itemStyle: { color: s.color },
     })),
-    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, formatter: (v: number) => `${(v * 100).toFixed(0)}%` } },
+    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, fontFamily: FONT, formatter: (v: number) => `${(v * 100).toFixed(0)}%` } },
   };
 }
 
@@ -104,10 +97,10 @@ export function barOption(years: number[], values: (number | null)[], name: stri
       type: "bar",
       data: values.map((v) => (v === null ? null : v / 1e9)),
       itemStyle: { color, borderRadius: [2, 2, 0, 0] },
-      barMaxWidth: 26,
+      barMaxWidth: 22,
       tooltip: { valueFormatter: (v) => `$${Number(v).toFixed(1)}B` },
     }],
-    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, formatter: (v: number) => `$${v}B` } },
+    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, fontFamily: FONT, formatter: (v: number) => `$${v}B` } },
   };
 }
 
@@ -120,20 +113,20 @@ export function eventsByYearOption(years: number[], counts: number[]): EChartsOp
       data: years.map(String),
       axisLine: { lineStyle: { color: LINE } },
       axisTick: { show: false },
-      axisLabel: { color: AXIS, formatter: (v: string) => `FY${v}` },
+      axisLabel: { color: AXIS, fontFamily: FONT, formatter: (v: string) => `FY${v}` },
     },
     yAxis: {
       type: "value",
       minInterval: 1,
-      splitLine: { lineStyle: { color: LINE, type: "dashed" } },
-      axisLabel: { color: AXIS },
+      splitLine: { lineStyle: { color: LINE } },
+      axisLabel: { color: AXIS, fontFamily: FONT },
     },
     tooltip: { ...base.tooltip, trigger: "axis" },
     series: [{
       type: "bar",
       data: counts,
       itemStyle: { color: BRASS, borderRadius: [2, 2, 0, 0] },
-      barMaxWidth: 22,
+      barMaxWidth: 18,
     }],
   };
 }
@@ -142,7 +135,7 @@ export function stackedSegmentOption(
   years: number[],
   series: { name: string; values: (number | null)[] }[],
 ): EChartsOption {
-  const palette = [BRASS, UP, INFO, DOWN, "#8f7bb0", "#a89a72", "#5f8f9e"];
+  const palette = [BRASS, UP, INFO, DOWN, "#a8a06b", "#6f8b9e", "#b5a98f"];
   return {
     ...base,
     ...axis(years),
@@ -153,9 +146,9 @@ export function stackedSegmentOption(
       stack: "segments",
       data: s.values.map((v) => (v === null ? null : v / 1e9)),
       itemStyle: { color: palette[index % palette.length] },
-      barMaxWidth: 30,
+      barMaxWidth: 26,
     })),
-    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, formatter: (v: number) => `$${v}B` } },
+    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, fontFamily: FONT, formatter: (v: number) => `$${v}B` } },
   };
 }
 

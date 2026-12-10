@@ -56,23 +56,24 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="py-8 text-sm text-faint">{children}</div>;
 }
 
-const CHIP_STYLES: Record<string, string> = {
-  completed: "border-up/40 text-up",
-  verified: "border-up/40 text-up",
-  running: "border-brass/40 text-brass",
-  pending: "border-brass/40 text-brass",
-  unverified: "border-line2 text-muted",
-  unverifiable: "border-brass/40 text-brass",
-  unsupported: "border-down/40 text-down",
-  contradictory: "border-down/40 text-down",
-  failed: "border-down/40 text-down",
+const CHIP_TONES: Record<string, { text: string; dot: string }> = {
+  completed: { text: "text-up", dot: "bg-up" },
+  verified: { text: "text-up", dot: "bg-up" },
+  running: { text: "text-brass", dot: "bg-brass" },
+  pending: { text: "text-brass", dot: "bg-brass" },
+  unverified: { text: "text-muted", dot: "bg-faint" },
+  unverifiable: { text: "text-brass", dot: "bg-brass" },
+  unsupported: { text: "text-down", dot: "bg-down" },
+  contradictory: { text: "text-down", dot: "bg-down" },
+  failed: { text: "text-down", dot: "bg-down" },
 };
 
 export function Chip({ children, tone, title }: { children: ReactNode; tone?: string; title?: string }) {
-  const style = (tone && CHIP_STYLES[tone]) || "border-line2 text-muted";
+  const style = (tone && CHIP_TONES[tone]) || { text: "text-muted", dot: "bg-faint" };
   return (
     <span title={title}
-      className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[11px] leading-4 ${style}`}>
+      className={`inline-flex items-center gap-1.5 text-[11px] leading-4 ${style.text}`}>
+      <span className={`h-1 w-1 shrink-0 rounded-full ${style.dot}`} aria-hidden="true" />
       {children}
     </span>
   );

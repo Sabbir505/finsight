@@ -67,7 +67,7 @@ export function Investigations() {
         <label htmlFor="question" className="text-xs text-muted">Research question</label>
         <textarea id="question" value={question} onChange={(e) => setQuestion(e.target.value)}
           rows={3} placeholder="Ask something that spans multiple years, e.g. how did gross margin evolve and why?"
-          className={`${input} mt-1.5 resize-y font-serif text-[15px] leading-6`} />
+          className={`${input} mt-1.5 resize-y text-[14px] leading-6`} />
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <label htmlFor="budget" className="text-xs text-faint">Context budget (tokens, optional)</label>
           <input id="budget" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^0-9]/g, ""))}

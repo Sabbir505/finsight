@@ -43,7 +43,7 @@ export function DocumentViewer() {
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="text-lg font-semibold text-ink">{doc.title}</h1>
         <div className="flex items-center gap-2 text-xs text-faint">
-          <Chip tone="unverified">{doc.document_type}</Chip>
+          <Chip>{doc.document_type}</Chip>
           <span className="num">{doc.page_count} pages</span>
           {doc.source_url && (
             <a href={doc.source_url} target="_blank" rel="noreferrer" className="text-brass hover:underline">SEC original</a>

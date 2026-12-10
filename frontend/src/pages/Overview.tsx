@@ -63,8 +63,8 @@ export function Overview() {
         <Chart height={240} ariaLabel="Gross, operating and net margin chart"
           option={marginOption(years, [
             { name: "Gross margin", color: "#c8a45c", values: data.revenue_trend.map((p) => p.gross_margin) },
-            { name: "Operating margin", color: "#6fae8a", values: data.revenue_trend.map((p) => p.operating_margin) },
-            { name: "Net margin", color: "#7d9ec4", values: data.revenue_trend.map((p) => p.net_margin) },
+            { name: "Operating margin", color: "#8fae9b", values: data.revenue_trend.map((p) => p.operating_margin) },
+            { name: "Net margin", color: "#8b9fb5", values: data.revenue_trend.map((p) => p.net_margin) },
           ])} />
       </Section>
 
@@ -82,7 +82,7 @@ export function Overview() {
                     <span className="num shrink-0 text-xs text-faint">FY{event.fiscal_year}</span>
                   </div>
                   <div className="mt-1 flex items-center gap-2 text-xs text-faint">
-                    <Chip tone="pending">{event.event_category.replaceAll("_", " ")}</Chip>
+                    <Chip>{event.event_category.replaceAll("_", " ")}</Chip>
                     <SourceLink documentId={event.source_document_id} page={event.source_page} />
                   </div>
                 </li>

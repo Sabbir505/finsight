@@ -86,7 +86,7 @@ export function Events() {
                   <li key={event.id} className="border-l border-line pl-4">
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="text-[13px] font-medium text-ink">{event.event_title}</span>
-                      <Chip tone="pending">{event.event_category.replaceAll("_", " ")}</Chip>
+                      <Chip>{event.event_category.replaceAll("_", " ")}</Chip>
                       {event.confidence < 1 && <span className="num text-[11px] text-faint">confidence {(event.confidence * 100).toFixed(0)}%</span>}
                     </div>
                     {event.description && <p className="mt-1 max-w-3xl text-xs leading-5 text-muted">{event.description}</p>}
