@@ -25,3 +25,9 @@ uploads/
 Thumbs.db
 .vscode/
 .idea/
+
+# Documentation: only README.md is published to GitHub.
+# These stay on disk locally but are not tracked.
+docs/
+DEVELOPMENT.md
+benchmarks/*.md

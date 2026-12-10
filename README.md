@@ -137,6 +137,6 @@ Covers deterministic calculations (zero divisors, negative values, missing data)
 
 ## Known limitations
 
-See `DEVELOPMENT.md` for the living status. Highlights: annual filings only (quarterly YTD transformation not implemented), segment revenue extraction is not automated yet, event relationships are deterministic heuristics, and the normalized PDF rendition is what page references point at for SEC HTML filings (the original SEC document is linked as the source URL).
+Known limitations: the SubQ API has been observed dropping very long requests (~1000 s), segment tables are only parsed where the filing layout is machine-readable, and the normalized PDF rendition is what page references point at for SEC HTML filings (the original SEC document is linked as the source URL).
 
 Context limits (from docs.subq.ai): SubQ Savant has a **4M-token shared context window** for input plus output; the documented practical split is **3,872,000 input / 128,000 output** tokens, and the docs recommend keeping `max_tokens` above 16,000. FinSight defaults to that full input budget (`FINSIGHT_CONTEXT_BUDGET=3872000`) and a 128,000 output cap (`SUBQ_MAX_OUTPUT_TOKENS`). Practical note: very long requests are slow and the API has been observed dropping connections on requests near ~1000 seconds, so smaller budgets (e.g. 60k-100k) are more reliable for interactive use; both are configurable per investigation.
