@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { useCompany } from "../company";
 import { btnPrimary, Chip, Empty, ErrorState, input, Loading, PageHeader } from "../components/UI";
 import type { InvestigationRow } from "../types";
 
@@ -14,12 +15,24 @@ const EXAMPLES = [
 
 export function Investigations() {
   const navigate = useNavigate();
+  const { companies, companyId } = useCompany();
   const [rows, setRows] = useState<InvestigationRow[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [question, setQuestion] = useState("");
   const [budget, setBudget] = useState("");
+  const [selectedCompanies, setSelectedCompanies] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (companyId) setSelectedCompanies([companyId]);
+  }, [companyId]);
+
+  function toggleCompany(id: number) {
+    setSelectedCompanies((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  }
 
   const load = () => api<InvestigationRow[]>("/investigations").then(setRows).catch(setError);
 
@@ -44,6 +57,7 @@ export function Investigations() {
     try {
       const body: Record<string, unknown> = { question: question.trim() };
       if (budget) body.context_budget = Number(budget);
+      if (selectedCompanies.length > 0) body.company_ids = selectedCompanies;
       const result = await api<{ investigation_id: number }>("/investigations", {
         method: "POST",
         body: JSON.stringify(body),
@@ -68,6 +82,21 @@ export function Investigations() {
         <textarea id="question" value={question} onChange={(e) => setQuestion(e.target.value)}
           rows={3} placeholder="Ask something that spans multiple years, e.g. how did gross margin evolve and why?"
           className={`${input} mt-1.5 resize-y text-[14px] leading-6`} />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-faint">Companies in context</span>
+          {companies.map((row) => {
+            const active = selectedCompanies.includes(row.id);
+            return (
+              <button key={row.id} type="button" onClick={() => toggleCompany(row.id)}
+                aria-pressed={active}
+                className={`rounded-sm border px-2 py-0.5 text-[11px] transition-colors ${
+                  active ? "border-line2 bg-panel2 text-ink" : "border-line text-muted hover:text-ink"
+                }`}>
+                {row.ticker}
+              </button>
+            );
+          })}
+        </div>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <label htmlFor="budget" className="text-xs text-faint">Context budget (tokens, optional)</label>
           <input id="budget" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^0-9]/g, ""))}

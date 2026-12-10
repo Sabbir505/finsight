@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../api";
+import { useCompany, withCompany } from "../company";
 import type { OverviewData, SettingsData } from "../types";
 
 const NAV = [
   { to: "/", label: "Overview", end: true },
   { to: "/financials", label: "Financial history" },
+  { to: "/compare", label: "Compare" },
   { to: "/events", label: "Events" },
   { to: "/investigations", label: "Investigations" },
   { to: "/documents", label: "Documents" },
@@ -17,6 +19,7 @@ function Icon({ name }: { name: string }) {
   const paths: Record<string, string> = {
     "/": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
     "/financials": "M3 17l5-6 4 3 6-8M3 21h18",
+    "/compare": "M4 20V10M10 20V4M16 20v-7M2 20h18",
     "/events": "M12 3v18M12 7h6M12 12h9M12 17h4",
     "/investigations": "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 21 21",
     "/documents": "M6 2h8l5 5v15H6zM14 2v6h5M9 13h7M9 17h7",
@@ -34,25 +37,49 @@ function Icon({ name }: { name: string }) {
 
 export function Layout() {
   const location = useLocation();
+  const { companies, companyId, setCompanyId } = useCompany();
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [settings, setSettings] = useState<SettingsData | null>(null);
 
   useEffect(() => {
-    api<OverviewData>("/overview").then(setOverview).catch(() => setOverview(null));
     api<SettingsData>("/settings").then(setSettings).catch(() => setSettings(null));
   }, []);
+
+  useEffect(() => {
+    setOverview(null);
+    api<OverviewData>(withCompany("/overview", companyId))
+      .then(setOverview)
+      .catch(() => setOverview(null));
+  }, [companyId]);
 
   const active = [...NAV].reverse().find((item) =>
     item.end ? location.pathname === item.to : location.pathname.startsWith(item.to) && item.to !== "/"
   ) ?? NAV[0];
 
+  const current = companies.find((row) => row.id === companyId);
+
   return (
     <div className="flex h-full">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-line bg-panel">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
         <div className="px-4 pt-5 pb-4">
           <div className="text-[17px] font-semibold tracking-tight text-ink">FinSight</div>
-          <div className="mt-1 text-[11px] text-faint">
-            {overview ? `${overview.company.ticker} · ${overview.company.exchange ?? "NASDAQ"}` : "NVIDIA · NVDA"}
+          <select
+            value={companyId ?? ""}
+            onChange={(event) => setCompanyId(Number(event.target.value))}
+            aria-label="Active company"
+            className="mt-2 w-full cursor-pointer truncate rounded-sm border border-line2 bg-panel px-2 py-1 text-[11px] text-muted hover:text-ink focus:border-brass/60 focus:outline-none"
+          >
+            {companies.length === 0 && <option value="">No companies</option>}
+            {companies.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.ticker} · {row.name}
+              </option>
+            ))}
+          </select>
+          <div className="mt-1.5 text-[11px] text-faint">
+            {current
+              ? `${current.exchange ?? ""}${current.first_year ? ` · FY${current.first_year}–FY${current.last_year}` : ""}`
+              : "Add a company to begin"}
           </div>
         </div>
         <nav className="flex-1 px-2" aria-label="Main navigation">
@@ -71,7 +98,7 @@ export function Layout() {
         </nav>
         <div className="border-t border-line px-4 py-3 text-[11px] leading-5 text-faint">
           <div>{settings?.model ?? "subq-savant-1.4"}</div>
-          <div>{(settings?.context_budget ?? 400000).toLocaleString()} token budget</div>
+          <div>{(settings?.context_budget ?? 3872000).toLocaleString()} token budget</div>
         </div>
       </aside>
 

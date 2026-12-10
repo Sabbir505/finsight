@@ -238,7 +238,10 @@ def ingest_manifest_entry(conn: sqlite3.Connection, company_id: int, entry: dict
     pages = layout_pdf(blocks, pdf_path)
     fiscal_year = entry.get("fiscal_year")
     doc_type = entry.get("form", "filing").replace("/A", "")
-    title = f"NVIDIA Corporation {doc_type}" + (f" (FY{fiscal_year})" if fiscal_year else "")
+    company_row = conn.execute(
+        "SELECT name FROM companies WHERE id = ?", (company_id,)).fetchone()
+    company_name = company_row["name"] if company_row else "Company"
+    title = f"{company_name} {doc_type}" + (f" (FY{fiscal_year})" if fiscal_year else "")
     doc_id = store_document(
         conn,
         company_id,

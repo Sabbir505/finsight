@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS management_statements (
 CREATE TABLE IF NOT EXISTS investigations (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     company_id       INTEGER NOT NULL REFERENCES companies(id),
+    company_ids      TEXT,               -- JSON array of every company in context
     title            TEXT NOT NULL,
     research_question TEXT NOT NULL,
     status           TEXT NOT NULL DEFAULT 'pending',  -- pending|running|completed|failed

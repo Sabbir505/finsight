@@ -19,6 +19,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 PAGES = [
     ("overview", "/"),
     ("financials", "/financials"),
+    ("compare", "/compare"),
     ("events", "/events"),
     ("investigations", "/investigations"),
     ("documents", "/documents"),

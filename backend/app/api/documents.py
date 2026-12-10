@@ -18,12 +18,17 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 @router.get("")
 def list_documents(conn: sqlite3.Connection = Depends(get_conn),
-                   company: sqlite3.Row = Depends(get_company)) -> list[dict]:
-    rows = conn.execute(
-        "SELECT id, title, document_type, fiscal_year, fiscal_period, publication_date, "
-        "source_url, page_count, accession_number, amendment, extraction_status, created_at "
-        "FROM documents WHERE company_id = ? ORDER BY fiscal_year DESC, id DESC",
-        (company["id"],)).fetchall()
+                   company: sqlite3.Row = Depends(get_company),
+                   all_companies: bool = False) -> list[dict]:
+    sql = ("SELECT id, company_id, title, document_type, fiscal_year, fiscal_period, publication_date, "
+           "source_url, page_count, accession_number, amendment, extraction_status, created_at "
+           "FROM documents")
+    params: list = []
+    if not all_companies:
+        sql += " WHERE company_id = ?"
+        params.append(company["id"])
+    sql += " ORDER BY fiscal_year DESC, id DESC"
+    rows = conn.execute(sql, params).fetchall()
     return [row_to_dict(r) for r in rows]
 
 
@@ -74,6 +79,9 @@ async def upload_document(
     title: str = Form("Uploaded document"),
     fiscal_year: int | None = Form(None),
     document_type: str = Form("upload"),
+    company_id: int | None = Form(None),
+    new_company_name: str | None = Form(None),
+    new_company_ticker: str | None = Form(None),
     conn: sqlite3.Connection = Depends(get_conn),
     company: sqlite3.Row = Depends(get_company),
 ) -> dict:
@@ -82,12 +90,23 @@ async def upload_document(
     payload = await file.read()
     if len(payload) > 200 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="file too large (max 200 MB)")
+    target = company
+    if company_id is not None:
+        target = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if target is None:
+            raise HTTPException(status_code=404, detail="company not found")
+    elif new_company_name and new_company_ticker:
+        from .. import db
+        new_id = db.seed_company(conn, name=new_company_name.strip(),
+                                 ticker=new_company_ticker.strip().upper(), cik="")
+        conn.commit()
+        target = conn.execute("SELECT * FROM companies WHERE id = ?", (new_id,)).fetchone()
     with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
         tmp.write(payload)
         tmp_path = Path(tmp.name)
     try:
         document_id, status = document_service.ingest_pdf(
-            conn, company["id"], tmp_path, title=title,
+            conn, target["id"], tmp_path, title=title,
             document_type=document_type, fiscal_year=fiscal_year,
         )
         if document_id is None:
@@ -98,6 +117,7 @@ async def upload_document(
         dest.write_bytes(payload)
         conn.execute("UPDATE documents SET local_path = ? WHERE id = ?", (str(dest), document_id))
         conn.commit()
-        return {"document_id": document_id, "status": status}
+        return {"document_id": document_id, "status": status,
+                "company_id": target["id"], "company": target["ticker"]}
     finally:
         tmp_path.unlink(missing_ok=True)

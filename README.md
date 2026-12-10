@@ -1,8 +1,8 @@
 # FinSight
 
-Financial Intelligence Engine - long-context financial research over NVIDIA SEC filings, powered by SubQ Savant.
+Financial Intelligence Engine - long-context financial research over SEC filings, for any company, powered by SubQ Savant.
 
-FinSight is not a chatbot wrapped around PDFs. It ingests years of SEC filings, extracts structured financial data with page-level provenance, detects financial events, runs deterministic calculations in application code, and lets SubQ Savant reason across the whole assembled history - with every significant claim validated against the sources that were actually supplied.
+FinSight is not a chatbot wrapped around PDFs. It ingests years of SEC filings, extracts structured financial data with page-level provenance, detects financial events, runs deterministic calculations in application code, and lets SubQ Savant reason across the whole assembled history - with every significant claim validated against the sources that were actually supplied. Any number of companies can be loaded side by side and compared.
 
 ## What it does
 
@@ -84,9 +84,19 @@ npm run build
 To acquire the filings from scratch:
 
 ```powershell
-python scripts/acquire_sec.py --max-years 15
+# any ticker, any number of companies
+python scripts/acquire_sec.py --ticker NVDA --max-years 15
+python scripts/acquire_sec.py --ticker AMD --max-years 5
+
+# register companies that are not discovered from a manifest
+python backend/manage.py add-company --name "Advanced Micro Devices" --ticker AMD --cik 0000002488
+
+python backend/manage.py ingest
+python backend/manage.py extract
 python scripts/verify_data.py
 ```
+
+The UI also accepts arbitrary PDF documents (Documents -> Upload) attached to an existing or brand-new company, so companies without SEC filings can be researched from their own documents.
 
 ## Investigations
 

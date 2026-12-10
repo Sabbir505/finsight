@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useCompany, withCompany } from "../company";
 import { btn, Chip, Empty, ErrorState, input, Loading, PageHeader, Section } from "../components/UI";
 import type { DocumentRow, SearchHit } from "../types";
 
@@ -18,6 +19,7 @@ function Snippet({ text }: { text: string }) {
 }
 
 export function Documents() {
+  const { companies, companyId } = useCompany();
   const [docs, setDocs] = useState<DocumentRow[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
@@ -26,15 +28,19 @@ export function Documents() {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [fiscalYear, setFiscalYear] = useState("");
+  const [uploadCompanyId, setUploadCompanyId] = useState<number | "new">(companyId ?? "new");
+  const [newCompany, setNewCompany] = useState("");
+  const [newTicker, setNewTicker] = useState("");
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState("");
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const load = () => api<DocumentRow[]>("/documents").then(setDocs).catch(setError);
+  const load = () => api<DocumentRow[]>(withCompany("/documents", companyId)).then(setDocs).catch(setError);
 
   useEffect(() => {
+    setDocs(null);
     load();
-  }, []);
+  }, [companyId]);
 
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);
@@ -64,6 +70,14 @@ export function Documents() {
       form.append("file", file);
       form.append("title", title || file.name);
       if (fiscalYear) form.append("fiscal_year", fiscalYear);
+      if (uploadCompanyId === "new") {
+        if (newCompany && newTicker) {
+          form.append("new_company_name", newCompany);
+          form.append("new_company_ticker", newTicker);
+        }
+      } else {
+        form.append("company_id", String(uploadCompanyId));
+      }
       const result = await fetch("/api/documents/upload", { method: "POST", body: form });
       if (!result.ok) {
         const body = await result.json().catch(() => ({}));
@@ -156,6 +170,29 @@ export function Documents() {
 
       <Section title="Upload a PDF" aside="stored locally, pages preserved">
         <form onSubmit={upload} className="flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="company" className="mb-1 block text-xs text-faint">Company</label>
+            <select id="company" value={String(uploadCompanyId)}
+              onChange={(e) => setUploadCompanyId(e.target.value === "new" ? "new" : Number(e.target.value))}
+              className="w-48 rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-ink">
+              {companies.map((row) => <option key={row.id} value={row.id}>{row.ticker} · {row.name}</option>)}
+              <option value="new">New company…</option>
+            </select>
+          </div>
+          {uploadCompanyId === "new" && (
+            <>
+              <div>
+                <label htmlFor="newticker" className="mb-1 block text-xs text-faint">Ticker</label>
+                <input id="newticker" value={newTicker} onChange={(e) => setNewTicker(e.target.value.toUpperCase())}
+                  placeholder="ACME" className="w-24 rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-ink" />
+              </div>
+              <div>
+                <label htmlFor="newname" className="mb-1 block text-xs text-faint">Company name</label>
+                <input id="newname" value={newCompany} onChange={(e) => setNewCompany(e.target.value)}
+                  placeholder="Acme Corp" className="w-48 rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-ink" />
+              </div>
+            </>
+          )}
           <div>
             <label htmlFor="file" className="mb-1 block text-xs text-faint">PDF file</label>
             <input id="file" type="file" accept="application/pdf"

@@ -66,3 +66,17 @@ def seed_company(conn: sqlite3.Connection, name: str, ticker: str, cik: str,
         (name, ticker, exchange, industry, description, cik),
     )
     return int(cur.lastrowid)
+
+
+def list_companies(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        """
+        SELECT c.*,
+               (SELECT COUNT(*) FROM documents d WHERE d.company_id = c.id) AS document_count,
+               (SELECT COUNT(*) FROM financial_metrics m WHERE m.company_id = c.id) AS metric_count,
+               (SELECT COUNT(*) FROM financial_events e WHERE e.company_id = c.id) AS event_count,
+               (SELECT MIN(fiscal_year) FROM documents d WHERE d.company_id = c.id) AS first_year,
+               (SELECT MAX(fiscal_year) FROM documents d WHERE d.company_id = c.id) AS last_year
+        FROM companies c ORDER BY c.id
+        """
+    ).fetchall()

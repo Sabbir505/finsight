@@ -1,5 +1,6 @@
 import { Link, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
+import { Compare } from "./pages/Compare";
 import { DocumentViewer } from "./pages/DocumentViewer";
 import { Documents } from "./pages/Documents";
 import { Events } from "./pages/Events";
@@ -25,6 +26,7 @@ export function App() {
       <Route element={<Layout />}>
         <Route index element={<Overview />} />
         <Route path="financials" element={<FinancialHistory />} />
+        <Route path="compare" element={<Compare />} />
         <Route path="events" element={<Events />} />
         <Route path="investigations" element={<Investigations />} />
         <Route path="investigations/:id" element={<InvestigationDetail />} />

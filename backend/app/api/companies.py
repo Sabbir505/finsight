@@ -5,12 +5,83 @@ from __future__ import annotations
 import sqlite3
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 
-from .. import config
+from .. import config, db
 from ..db import row_to_dict
 from .deps import get_company, get_conn
 
 router = APIRouter(prefix="/api", tags=["company"])
+
+
+class CompanyIn(BaseModel):
+    name: str
+    ticker: str
+    cik: str | None = None
+    exchange: str | None = None
+    industry: str | None = None
+    description: str | None = None
+
+
+@router.get("/companies")
+def list_companies(conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+    return [row_to_dict(row) for row in db.list_companies(conn)]
+
+
+@router.post("/companies")
+def create_company(payload: CompanyIn, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    company_id = db.seed_company(
+        conn, name=payload.name.strip(), ticker=payload.ticker.strip().upper(),
+        cik=(payload.cik or "").strip(), exchange=payload.exchange or "NASDAQ",
+        industry=payload.industry or "", description=payload.description or "",
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+    return row_to_dict(row)
+
+
+@router.get("/compare")
+def compare(company_ids: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """Side-by-side fundamentals for two or more companies."""
+    ids = [int(part) for part in company_ids.split(",") if part.strip().isdigit()]
+    if not ids:
+        return {"companies": [], "years": [], "series": []}
+    placeholders = ",".join("?" for _ in ids)
+    companies = conn.execute(
+        f"SELECT * FROM companies WHERE id IN ({placeholders}) ORDER BY id", ids
+    ).fetchall()
+    series = []
+    all_years: set[int] = set()
+    for company in companies:
+        rows = conn.execute(
+            "SELECT metric_name, fiscal_year, value FROM financial_metrics "
+            "WHERE company_id = ? AND fiscal_period = 'FY' AND metric_name IN "
+            "('revenue', 'gross_profit', 'operating_income', 'net_income', 'operating_cash_flow', 'capex')",
+            (company["id"],),
+        ).fetchall()
+        by_metric: dict[str, dict[int, float]] = {}
+        for row in rows:
+            by_metric.setdefault(row["metric_name"], {})[row["fiscal_year"]] = row["value"]
+            all_years.add(row["fiscal_year"])
+        years = sorted(by_metric.get("revenue", {}))
+        gross = by_metric.get("gross_profit", {})
+        operating = by_metric.get("operating_income", {})
+        revenue = by_metric.get("revenue", {})
+        series.append({
+            "company_id": company["id"],
+            "ticker": company["ticker"],
+            "name": company["name"],
+            "revenue": revenue,
+            "gross_margin": {y: gross[y] / revenue[y] for y in years if y in gross and revenue[y]},
+            "operating_margin": {y: operating[y] / revenue[y] for y in years if y in operating and revenue[y]},
+            "first_year": years[0] if years else None,
+            "last_year": years[-1] if years else None,
+        })
+    return {
+        "companies": [row_to_dict(c) for c in companies],
+        "years": sorted(all_years),
+        "series": series,
+    }
 
 
 @router.get("/health")

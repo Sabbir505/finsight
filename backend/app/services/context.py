@@ -6,8 +6,8 @@ Three context levels (PRD section 4.3):
   Level 3 - evidence: every supplied source keeps a stable [S#] id that the
             model must cite and that maps back to document + page
 
-The assembler never silently truncates: whatever does not fit is recorded in
-``excluded_documents`` and the context run row.
+Any number of companies can be supplied. The assembler never silently
+truncates: whatever does not fit is recorded in ``excluded_documents``.
 """
 
 from __future__ import annotations
@@ -47,9 +47,18 @@ def _section_priority(heading: str | None) -> int:
     return 1
 
 
-def _metric_digest(conn: sqlite3.Connection, company_id: int) -> str:
+def _companies(conn: sqlite3.Connection, company_ids: list[int]) -> list[sqlite3.Row]:
+    placeholders = ",".join("?" for _ in company_ids)
     rows = conn.execute(
-        "SELECT metric_name, fiscal_year, value, unit, source_page, document_id, reporting_basis "
+        f"SELECT * FROM companies WHERE id IN ({placeholders}) ORDER BY id", company_ids
+    ).fetchall()
+    return list(rows)
+
+
+def _metric_digest_one(conn: sqlite3.Connection, company: sqlite3.Row) -> list[str]:
+    company_id = company["id"]
+    rows = conn.execute(
+        "SELECT metric_name, fiscal_year, value, unit, source_page "
         "FROM financial_metrics WHERE company_id = ? AND fiscal_period = 'FY' "
         "ORDER BY metric_name, fiscal_year",
         (company_id,),
@@ -57,7 +66,7 @@ def _metric_digest(conn: sqlite3.Connection, company_id: int) -> str:
     by_metric: dict[str, list[sqlite3.Row]] = {}
     for row in rows:
         by_metric.setdefault(row["metric_name"], []).append(row)
-    lines = ["ANNUAL FINANCIAL METRICS (USD unless noted; source = fiscal-year 10-K page)"]
+    lines = [f"[{company['ticker']}] {company['name']}"]
     for metric, series in sorted(by_metric.items()):
         unit = series[0]["unit"]
         values = ", ".join(
@@ -66,7 +75,6 @@ def _metric_digest(conn: sqlite3.Connection, company_id: int) -> str:
         )
         lines.append(f"- {metric} [{unit}]: {values}")
 
-    # deterministic derived metrics
     def get(metric: str, year: int) -> float | None:
         row = conn.execute(
             "SELECT value FROM financial_metrics WHERE company_id = ? AND metric_name = ? "
@@ -78,19 +86,19 @@ def _metric_digest(conn: sqlite3.Connection, company_id: int) -> str:
     revenue_rows = by_metric.get("revenue", [])
     if revenue_rows:
         years = [r["fiscal_year"] for r in revenue_rows]
-        lines.append("")
-        lines.append("DERIVED METRICS (computed by the application, not the model)")
+        lines.append(f"  derived metrics for {company['ticker']} (computed by the application):")
         for row in revenue_rows:
             y = row["fiscal_year"]
             rev = row["value"]
             parts = [f"FY{y}"]
-            gm = calculations.gross_margin(get("gross_profit", y), rev)
-            om = calculations.operating_margin(get("operating_income", y), rev)
-            nm = calculations.net_margin(get("net_income", y), rev)
-            fcf = calculations.free_cash_flow(get("operating_cash_flow", y), get("capex", y))
-            for result in (gm, om, nm):
+            for result in (
+                calculations.gross_margin(get("gross_profit", y), rev),
+                calculations.operating_margin(get("operating_income", y), rev),
+                calculations.net_margin(get("net_income", y), rev),
+            ):
                 if result.value is not None:
                     parts.append(f"{result.metric_name}={result.value:.1%}")
+            fcf = calculations.free_cash_flow(get("operating_cash_flow", y), get("capex", y))
             if fcf.value is not None:
                 parts.append(f"FCF=${fcf.value / 1e9:,.2f}B")
                 fcfm = calculations.fcf_margin(fcf.value, rev)
@@ -102,52 +110,74 @@ def _metric_digest(conn: sqlite3.Connection, company_id: int) -> str:
         if rev_start and rev_end and last > first:
             result = calculations.cagr(rev_start, rev_end, last - first)
             if result.value is not None:
-                lines.append(f"- revenue CAGR FY{first}-FY{last}: {result.value:.1%} "
-                             f"({result.formula}; computed)")
+                lines.append(
+                    f"- revenue CAGR FY{first}-FY{last}: {result.value:.1%} "
+                    f"({result.formula}; computed)"
+                )
+    return lines
+
+
+def _metric_digest(conn: sqlite3.Connection, companies: list[sqlite3.Row]) -> str:
+    lines = ["ANNUAL FINANCIAL METRICS (USD unless noted; source = fiscal-year 10-K page)"]
+    for company in companies:
+        lines.extend(_metric_digest_one(conn, company))
+        lines.append("")
     return "\n".join(lines)
 
 
-def _event_digest(conn: sqlite3.Connection, company_id: int) -> str:
-    rows = conn.execute(
-        "SELECT fiscal_year, event_category, event_title, description, source_page, "
-        "source_document_id FROM financial_events WHERE company_id = ? "
-        "ORDER BY fiscal_year, id",
-        (company_id,),
-    ).fetchall()
-    if not rows:
+def _event_digest(conn: sqlite3.Connection, companies: list[sqlite3.Row]) -> str:
+    lines = []
+    total = 0
+    for company in companies:
+        rows = conn.execute(
+            "SELECT fiscal_year, event_category, event_title, source_page "
+            "FROM financial_events WHERE company_id = ? ORDER BY fiscal_year, id",
+            (company["id"],),
+        ).fetchall()
+        total += len(rows)
+        if rows:
+            lines.append(f"[{company['ticker']}] events:")
+            for row in rows:
+                page = f", p{row['source_page']}" if row["source_page"] else ""
+                lines.append(f"- FY{row['fiscal_year']} [{row['event_category']}] {row['event_title']}{page}")
+    if not lines:
         return "NO EVENTS EXTRACTED YET."
-    lines = [f"FINANCIAL EVENT TIMELINE ({len(rows)} events, deterministically detected)"]
-    for row in rows:
-        page = f", p{row['source_page']}" if row["source_page"] else ""
-        lines.append(f"- FY{row['fiscal_year']} [{row['event_category']}] {row['event_title']}{page}")
-    return "\n".join(lines)
+    return f"FINANCIAL EVENT TIMELINE ({total} events, deterministically detected)\n" + "\n".join(lines)
 
 
-def _statement_digest(conn: sqlite3.Connection, company_id: int, limit: int = 60) -> str:
-    rows = conn.execute(
-        "SELECT s.statement_text, s.statement_category, s.expected_period, s.source_page, "
-        "d.fiscal_year FROM management_statements s JOIN documents d ON d.id = s.document_id "
-        "WHERE s.company_id = ? ORDER BY d.fiscal_year DESC, s.source_page LIMIT ?",
-        (company_id, limit),
-    ).fetchall()
-    if not rows:
+def _statement_digest(conn: sqlite3.Connection, companies: list[sqlite3.Row], limit: int = 60) -> str:
+    lines = []
+    for company in companies:
+        rows = conn.execute(
+            "SELECT s.statement_text, s.statement_category, s.expected_period, s.source_page, "
+            "d.fiscal_year FROM management_statements s JOIN documents d ON d.id = s.document_id "
+            "WHERE s.company_id = ? ORDER BY d.fiscal_year DESC, s.source_page LIMIT ?",
+            (company["id"], limit),
+        ).fetchall()
+        if rows:
+            lines.append(f"[{company['ticker']}] management statements:")
+            for row in rows:
+                period = f" expected {row['expected_period']}" if row["expected_period"] else ""
+                lines.append(
+                    f"- FY{row['fiscal_year']} p{row['source_page']} "
+                    f"[{row['statement_category']}{period}] {row['statement_text'][:400]}"
+                )
+    if not lines:
         return "NO MANAGEMENT STATEMENTS EXTRACTED YET."
-    lines = ["MANAGEMENT STATEMENTS (forward-looking sentences from 10-K MD&A)"]
-    for row in rows:
-        period = f" expected {row['expected_period']}" if row["expected_period"] else ""
-        lines.append(f"- FY{row['fiscal_year']} p{row['source_page']} [{row['statement_category']}{period}] "
-                     f"{row['statement_text'][:400]}")
-    return "\n".join(lines)
+    return "MANAGEMENT STATEMENTS (forward-looking sentences from 10-K MD&A)\n" + "\n".join(lines)
 
 
 def assemble_investigation_context(
     conn: sqlite3.Connection,
-    company_id: int,
+    company_ids: list[int] | int,
     question: str,
     budget: int | None = None,
 ) -> ContextBundle:
     budget = budget or config.CONTEXT_BUDGET_TOKENS
-    company = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+    ids = [company_ids] if isinstance(company_ids, int) else list(company_ids)
+    companies = _companies(conn, ids)
+    if not companies:
+        raise ValueError("no companies found for the investigation")
     sources: list[EvidenceSource] = []
 
     def add(kind: str, text: str, **meta) -> None:
@@ -155,23 +185,26 @@ def assemble_investigation_context(
             evidence_id=f"S{len(sources) + 1}", text=text, kind=kind, **meta
         ))
 
-    add("digest", f"COMPANY: {company['name']} ({company['ticker']}), SEC CIK {company['cik']}.\n"
-        f"COVERAGE: NVIDIA Corporation 10-K filings FY2012-FY2026 secured from SEC EDGAR "
-        f"(15 annual reports). All figures below come from those filings.",
-        document_title="Company profile")
-    add("metric_digest", _metric_digest(conn, company_id), document_title="Financial metrics digest")
-    add("event_digest", _event_digest(conn, company_id), document_title="Event timeline")
-    add("statement_digest", _statement_digest(conn, company_id), document_title="Management statements")
+    profile = "\n".join(
+        f"COMPANY: {c['name']} ({c['ticker']}), SEC CIK {c['cik'] or 'n/a'}." for c in companies
+    )
+    add("digest", profile + "\nCOVERAGE: annual 10-K filings secured from SEC EDGAR for each "
+        "company above. All figures below come from those filings.", document_title="Company profile")
+    add("metric_digest", _metric_digest(conn, companies), document_title="Financial metrics digest")
+    add("event_digest", _event_digest(conn, companies), document_title="Event timeline")
+    add("statement_digest", _statement_digest(conn, companies), document_title="Management statements")
 
     used = sum(savant.estimate_tokens(s.text) for s in sources)
     terms = question_terms(question)
+    placeholders = ",".join("?" for _ in ids)
     docs = conn.execute(
-        "SELECT id, title, fiscal_year FROM documents WHERE company_id = ? AND document_type = '10-K' "
-        "ORDER BY fiscal_year DESC",
-        (company_id,),
+        f"SELECT d.id, d.title, d.fiscal_year, c.ticker FROM documents d "
+        f"JOIN companies c ON c.id = d.company_id WHERE d.company_id IN ({placeholders}) "
+        f"AND d.document_type IN ('10-K', 'upload') ORDER BY d.fiscal_year DESC",
+        ids,
     ).fetchall()
 
-    candidates: list[tuple[float, int, int, sqlite3.Row, sqlite3.Row]] = []  # score, doc, page, page_row, doc_row
+    candidates: list[tuple[float, int, int, sqlite3.Row, sqlite3.Row]] = []
     for doc in docs:
         pages = conn.execute(
             "SELECT page_number, extracted_text, section_heading FROM document_pages "
@@ -184,16 +217,13 @@ def assemble_investigation_context(
             score = _section_priority(page["section_heading"]) * 10 + min(hits, 60)
             candidates.append((score, doc["id"], page["page_number"], page, doc))
 
-    candidates.sort(key=lambda c: (-c[0], -c[4]["fiscal_year"], c[2]))
-    included_pages: set[tuple[int, int]] = set()
+    candidates.sort(key=lambda c: (-c[0], -(c[4]["fiscal_year"] or 0), c[2]))
     selected: list[tuple[int, int, sqlite3.Row, sqlite3.Row]] = []
     for score, doc_id, page_number, page, doc in candidates:
-        text = page["extracted_text"]
-        cost = savant.estimate_tokens(text) + 30  # marker overhead
+        cost = savant.estimate_tokens(page["extracted_text"]) + 30
         if used + cost > budget:
             continue
         used += cost
-        included_pages.add((doc_id, page_number))
         selected.append((doc_id, page_number, page, doc))
 
     selected.sort(key=lambda item: (item[3]["fiscal_year"] or 0, item[1]))
@@ -204,7 +234,8 @@ def assemble_investigation_context(
 
     included_doc_ids = {item[0] for item in selected}
     excluded = [doc["title"] for doc in docs if doc["id"] not in included_doc_ids]
-    periods = sorted({doc["fiscal_year"] for doc in docs if doc["id"] in included_doc_ids and doc["fiscal_year"]})
+    periods = sorted({doc["fiscal_year"] for doc in docs
+                      if doc["id"] in included_doc_ids and doc["fiscal_year"]})
     return ContextBundle(
         sources=sources,
         estimated_tokens=used,

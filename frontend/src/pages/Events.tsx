@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { useCompany, withCompany } from "../company";
 import { eventsByYearOption } from "../charts";
 import { Chart } from "../components/Chart";
 import { Chip, Empty, ErrorState, Loading, PageHeader, Section, SourceLink } from "../components/UI";
 import type { EventRow, ManagementStatement } from "../types";
 
 export function Events() {
+  const { companyId } = useCompany();
   const [events, setEvents] = useState<EventRow[] | null>(null);
   const [statements, setStatements] = useState<ManagementStatement[]>([]);
   const [error, setError] = useState<unknown>(null);
@@ -13,9 +15,14 @@ export function Events() {
   const [year, setYear] = useState<string>("all");
 
   useEffect(() => {
-    api<EventRow[]>("/events").then(setEvents).catch(setError);
-    api<ManagementStatement[]>("/management-statements").then(setStatements).catch(() => undefined);
-  }, []);
+    setEvents(null);
+    setError(null);
+    setCategory("all");
+    setYear("all");
+    api<EventRow[]>(withCompany("/events", companyId)).then(setEvents).catch(setError);
+    api<ManagementStatement[]>(withCompany("/management-statements", companyId))
+      .then(setStatements).catch(() => undefined);
+  }, [companyId]);
 
   const categories = useMemo(
     () => [...new Set((events ?? []).map((e) => e.event_category))].sort(),

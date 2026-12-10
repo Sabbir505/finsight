@@ -17,8 +17,9 @@ from ..schemas import Claim, ContextBundle, ResearchResponse
 from . import calculations, context, evidence, savant
 
 SYSTEM_PROMPT = """You are SubQ Savant, the reasoning engine of FinSight, a financial research platform.
-You investigate NVIDIA Corporation using ONLY the supplied source documents and the
-supplied deterministic calculations.
+You investigate the companies supplied in the context using ONLY the supplied source documents
+and the supplied deterministic calculations. When several companies are supplied you may
+compare them, but never mix one company's figures into another's.
 
 RULES (non-negotiable):
 1. Never invent financial figures or source references.
@@ -57,11 +58,15 @@ SCHEMA_SPEC = """{
 }"""
 
 
-def create_investigation(conn: sqlite3.Connection, company_id: int, question: str,
+def create_investigation(conn: sqlite3.Connection, company_id: int | list[int], question: str,
                          title: str | None = None) -> int:
+    company_ids = [company_id] if isinstance(company_id, int) else list(company_id)
+    if not company_ids:
+        raise ValueError("at least one company is required")
     cur = conn.execute(
-        "INSERT INTO investigations(company_id, title, research_question, status) VALUES (?,?,?, 'pending')",
-        (company_id, title or question[:120], question),
+        "INSERT INTO investigations(company_id, company_ids, title, research_question, status) "
+        "VALUES (?, ?, ?, ?, 'pending')",
+        (company_ids[0], json.dumps(company_ids), title or question[:120], question),
     )
     investigation_id = int(cur.lastrowid)
     conn.execute(
@@ -84,6 +89,8 @@ def _metric(conn: sqlite3.Connection, company_id: int, name: str, year: int) -> 
 def record_standard_calculations(conn: sqlite3.Connection, company_id: int,
                                  investigation_id: int) -> list[float]:
     """Run the deterministic metric suite and store every result."""
+    ticker_row = conn.execute("SELECT ticker FROM companies WHERE id = ?", (company_id,)).fetchone()
+    ticker = ticker_row["ticker"] if ticker_row else f"C{company_id}"
     years = [row["fiscal_year"] for row in conn.execute(
         "SELECT DISTINCT fiscal_year FROM financial_metrics WHERE company_id = ? "
         "AND metric_name = 'revenue' AND fiscal_period = 'FY' ORDER BY fiscal_year",
@@ -110,7 +117,7 @@ def record_standard_calculations(conn: sqlite3.Connection, company_id: int,
                 "INSERT INTO calculation_records(investigation_id, metric_name, formula, "
                 "input_values, calculated_value, unit, source_references, validation_status) "
                 "VALUES (?,?,?,?,?,?,?,?)",
-                (investigation_id, f"{result.metric_name}_FY{year}", result.formula,
+                (investigation_id, f"{ticker}_{result.metric_name}_FY{year}", result.formula,
                  calculations.serialize_inputs(result.inputs), result.value, result.unit,
                  json.dumps({"fiscal_year": year}), result.status),
             )
@@ -122,7 +129,7 @@ def record_standard_calculations(conn: sqlite3.Connection, company_id: int,
             "INSERT INTO calculation_records(investigation_id, metric_name, formula, "
             "input_values, calculated_value, unit, source_references, validation_status) "
             "VALUES (?,?,?,?,?,?,?,?)",
-            (investigation_id, f"revenue_cagr_FY{first}_FY{last}", result.formula,
+            (investigation_id, f"{ticker}_revenue_cagr_FY{first}_FY{last}", result.formula,
              calculations.serialize_inputs(result.inputs), result.value, result.unit,
              json.dumps({"fiscal_years": [first, last]}), result.status),
         )
@@ -202,6 +209,7 @@ def run_investigation(conn: sqlite3.Connection, investigation_id: int,
         raise ValueError(f"investigation {investigation_id} not found")
     question = investigation["research_question"]
     company_id = investigation["company_id"]
+    company_ids = json.loads(investigation["company_ids"]) if investigation["company_ids"] else [company_id]
     conn.execute("UPDATE investigations SET status = 'running', updated_at = datetime('now') "
                  "WHERE id = ?", (investigation_id,))
     conn.commit()
@@ -210,16 +218,23 @@ def run_investigation(conn: sqlite3.Connection, investigation_id: int,
     try:
         # 1. context assembly
         assembly_start = time.time()
-        bundle = context.assemble_investigation_context(conn, company_id, question, budget)
+        bundle = context.assemble_investigation_context(conn, company_ids, question, budget)
         assembly_ms = int((time.time() - assembly_start) * 1000)
 
-        all_years = [row["fiscal_year"] for row in conn.execute(
-            "SELECT DISTINCT fiscal_year FROM documents WHERE company_id = ? "
-            "AND document_type = '10-K' ORDER BY fiscal_year", (company_id,))]
-        missing = sorted(set(range(min(all_years), max(all_years) + 1)) - set(all_years)) if all_years else []
+        missing: list[str] = []
+        for cid in company_ids:
+            ticker_row = conn.execute("SELECT ticker FROM companies WHERE id = ?", (cid,)).fetchone()
+            years = [row["fiscal_year"] for row in conn.execute(
+                "SELECT DISTINCT fiscal_year FROM documents WHERE company_id = ? "
+                "AND document_type = '10-K' ORDER BY fiscal_year", (cid,))]
+            if years:
+                gaps = sorted(set(range(min(years), max(years) + 1)) - set(years))
+                missing.extend(f"{ticker_row['ticker']}: {y}" for y in gaps)
 
-        # 2. deterministic calculations
-        calc_values = record_standard_calculations(conn, company_id, investigation_id)
+        # 2. deterministic calculations (per company)
+        calc_values: list[float] = []
+        for cid in company_ids:
+            calc_values.extend(record_standard_calculations(conn, cid, investigation_id))
 
         # 3. SubQ Savant
         prompt = build_prompt(bundle, question, bundle.reporting_periods, missing)

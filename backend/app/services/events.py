@@ -56,7 +56,7 @@ def _add_event(
     confidence: float = 1.0,
     status: str = "extracted",
 ) -> int | None:
-    dedupe = f"{category}|{fiscal_year}|{title}"
+    dedupe = f"{company_id}|{category}|{fiscal_year}|{title}"
     cur = conn.execute(
         """
         INSERT OR IGNORE INTO financial_events(company_id, event_title, event_category,

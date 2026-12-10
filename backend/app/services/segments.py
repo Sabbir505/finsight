@@ -91,7 +91,7 @@ def extract_segment_revenue(conn: sqlite3.Connection, company_id: int) -> dict:
         validated_docs += 1
         page_number, segments = best
         for label, value_millions in segments:
-            dedupe = f"segment_revenue:{label}|{doc['fiscal_year']}|FY|reported"
+            dedupe = f"{company_id}|segment_revenue:{label}|{doc['fiscal_year']}|FY|reported"
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO financial_metrics(company_id, document_id, metric_name,

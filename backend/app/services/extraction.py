@@ -188,7 +188,7 @@ def extract_annual_metrics(conn: sqlite3.Connection, company_id: int,
             page = section = None
             if doc_id:
                 page, section = attribute_page(conn, doc_id, metric_name, float(value), entry["unit"])
-            dedupe = f"{metric_name}|{fy}|FY|reported|{tag_used}"
+            dedupe = f"{company_id}|{metric_name}|{fy}|FY|reported|{tag_used}"
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO financial_metrics(

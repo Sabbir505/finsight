@@ -131,6 +131,27 @@ export function eventsByYearOption(years: number[], counts: number[]): EChartsOp
   };
 }
 
+export function revenueMultiOption(
+  years: number[],
+  series: { name: string; color: string; values: (number | null)[] }[],
+): EChartsOption {
+  return {
+    ...base,
+    ...axis(years),
+    tooltip: { ...base.tooltip, trigger: "axis", valueFormatter: (v) => `$${Number(v).toFixed(1)}B` },
+    series: series.map((s) => ({
+      name: s.name,
+      type: "line" as const,
+      data: s.values.map((v) => (v === null ? null : v / 1e9)),
+      symbolSize: 4,
+      connectNulls: true,
+      lineStyle: { color: s.color, width: 2 },
+      itemStyle: { color: s.color },
+    })),
+    yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, fontFamily: FONT, formatter: (v: number) => `$${v}B` } },
+  };
+}
+
 export function stackedSegmentOption(
   years: number[],
   series: { name: string; values: (number | null)[] }[],

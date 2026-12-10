@@ -89,14 +89,19 @@ def generate_report_pdf(conn: sqlite3.Connection, investigation_id: int) -> Path
     context_run = conn.execute(
         "SELECT * FROM context_runs WHERE investigation_id = ? ORDER BY id DESC LIMIT 1",
         (investigation_id,)).fetchone()
-    company = conn.execute("SELECT * FROM companies LIMIT 1").fetchone()
+    company = conn.execute(
+        "SELECT * FROM companies WHERE id = ?", (investigation["company_id"],)).fetchone()
+    company_ids = json.loads(investigation["company_ids"]) if investigation["company_ids"] else [investigation["company_id"]]
+    company_names = [row["name"] for row in conn.execute(
+        f"SELECT name FROM companies WHERE id IN ({','.join('?' for _ in company_ids)})",
+        company_ids)]
 
     config.ensure_dirs()
     dest = config.REPORTS_DIR / f"investigation_{investigation_id}.pdf"
     styles = _styles()
     story: list = []
     story.append(Paragraph("FINSIGHT RESEARCH REPORT", styles["kicker"]))
-    story.append(Paragraph(escape(company["name"] if company else "NVIDIA Corporation"), styles["title"]))
+    story.append(Paragraph(escape(company["name"] if company else "FinSight"), styles["title"]))
     story.append(Paragraph(
         f"Report generated {date.today().isoformat()} &nbsp;&middot;&nbsp; "
         f"Model: {escape(config.SUBQ_MODEL)} &nbsp;&middot;&nbsp; "
@@ -169,7 +174,7 @@ def generate_report_pdf(conn: sqlite3.Connection, investigation_id: int) -> Path
 
     story.append(Paragraph("Methodology", styles["h1"]))
     methodology = [
-        "Documents: NVIDIA 10-K filings from SEC EDGAR, stored with page-level text.",
+        f"Documents: annual 10-K filings from SEC EDGAR for {', '.join(company_names) or 'the company'}, stored with page-level text.",
         "Financial figures: SEC XBRL company facts; calculations performed by application code.",
         "Reasoning: SubQ Savant over assembled long-context sources with [S#] evidence ids.",
         "Claim validation: each claim's figures are matched against its cited sources.",

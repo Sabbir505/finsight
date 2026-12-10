@@ -1,18 +1,22 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, pct, usd } from "../api";
+import { useCompany, withCompany } from "../company";
 import { marginOption, revenueOption } from "../charts";
 import { Chart } from "../components/Chart";
 import { Chip, Empty, ErrorState, Loading, PageHeader, Section, SourceLink, Stat } from "../components/UI";
 import type { OverviewData } from "../types";
 
 export function Overview() {
+  const { companyId } = useCompany();
   const [data, setData] = useState<OverviewData | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    api<OverviewData>("/overview").then(setData).catch(setError);
-  }, []);
+    setData(null);
+    setError(null);
+    api<OverviewData>(withCompany("/overview", companyId)).then(setData).catch(setError);
+  }, [companyId]);
 
   if (error) return <ErrorState error={error} />;
   if (!data) return <Loading />;

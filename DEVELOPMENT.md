@@ -22,6 +22,8 @@ Updated: 2026-12-10
 - [x] Browser smoke test (Playwright): all 8 pages render with no console errors; document search and investigation detail verified.
 - [x] Benchmark scenarios A (Historical Recall) and C (Contradiction Detection) completed with real API runs and recorded metrics; B/D/E re-run in progress after raising the output cap.
 - [x] All five benchmark scenarios (A-E) completed successfully with real API runs; metrics recorded in `benchmarks/` and `DEVELOPMENT.md`.
+- [x] Multi-company support: company registry + switcher, per-company ingestion/extraction/events/statements, multi-company context assembly for investigations, and a Compare workspace (NVIDIA + AMD loaded from SEC EDGAR as proof; AMD 5 annual reports).
+- [x] Arbitrary document uploads attached to an existing company or a new one created on the fly.
 
 ## In progress / next
 

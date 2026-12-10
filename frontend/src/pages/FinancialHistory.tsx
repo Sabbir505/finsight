@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, num, pct, usd } from "../api";
+import { useCompany, withCompany } from "../company";
 import { barOption, marginOption, revenueOption, stackedSegmentOption } from "../charts";
 import { Chart } from "../components/Chart";
 import { Empty, ErrorState, Loading, PageHeader, Section, SourceLink } from "../components/UI";
@@ -23,13 +24,16 @@ const METRIC_LABELS: Record<string, string> = {
 const CHART_METRICS = ["revenue", "gross_profit", "operating_income", "net_income", "operating_cash_flow", "assets"];
 
 export function FinancialHistory() {
+  const { companyId } = useCompany();
   const [data, setData] = useState<Financials | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [metric, setMetric] = useState("revenue");
 
   useEffect(() => {
-    api<Financials>("/financials").then(setData).catch(setError);
-  }, []);
+    setData(null);
+    setError(null);
+    api<Financials>(withCompany("/financials", companyId)).then(setData).catch(setError);
+  }, [companyId]);
 
   const years = useMemo(
     () => (data?.series.revenue ?? []).map((r) => r.fiscal_year),

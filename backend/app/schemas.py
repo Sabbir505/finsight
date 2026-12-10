@@ -61,6 +61,7 @@ class InvestigationRequest(BaseModel):
     question: str = Field(min_length=5, max_length=4000)
     title: str | None = None
     context_budget: int | None = None
+    company_ids: list[int] | None = None
 
 
 class UploadResponse(BaseModel):

@@ -31,8 +31,15 @@ def _run_in_background(investigation_id: int, budget: int | None) -> None:
 def create_investigation(request: InvestigationRequest, background: BackgroundTasks,
                          conn: sqlite3.Connection = Depends(get_conn),
                          company: sqlite3.Row = Depends(get_company)) -> dict:
+    company_ids = request.company_ids or [company["id"]]
+    valid = {row["id"] for row in conn.execute(
+        f"SELECT id FROM companies WHERE id IN ({','.join('?' for _ in company_ids)})",
+        company_ids)}
+    unknown = [cid for cid in company_ids if cid not in valid]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"unknown company ids: {unknown}")
     investigation_id = investigations.create_investigation(
-        conn, company["id"], request.question, request.title)
+        conn, company_ids, request.question, request.title)
     background.add_task(_run_in_background, investigation_id, request.context_budget)
     return {"investigation_id": investigation_id, "status": "pending"}
 
