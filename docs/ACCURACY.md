@@ -97,35 +97,38 @@ Mode: `live --mode open-book` - the prompt contains only raw document pages asse
 
 | category | graded by | n | exact | exact acc % (Wilson 95% CI) | within 1% | within-1% acc % (Wilson 95% CI) | recall / agreement |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| numeric_qa | model | 15 | 9/15 | 60.0% (35.7-80.2) | 12/15 | 80.0% (54.8-93.0) | - |
+| numeric_qa | model | 30 | 21/30 | 70.0% (52.1-83.3) | 25/30 | 83.3% (66.4-92.7) | - |
 | longitudinal | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |
 | cross_company | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |
 | scale_trap | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |
 | period_trap | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |
 | contradiction | deterministic | 5 | 5/5 | 100.0% (56.6-100.0) | 5/5 | 100.0% (56.6-100.0) | 5/5 (recall) |
 | management_audit | deterministic | 4 | 4/4 | 100.0% (51.0-100.0) | 4/4 | 100.0% (51.0-100.0) | 4/4 (agreement) |
-| **total (model-graded)** | | 15 | 9/15 | 60.0% (35.7-80.2) | 12/15 | 80.0% (54.8-93.0) | - |
+| **total (model-graded)** | | 30 | 21/30 | 70.0% (52.1-83.3) | 25/30 | 83.3% (66.4-92.7) | - |
 
-Responses containing a number: 15/15. Entity-swap attribution errors: 0.
-Pages supplied: 6390 total (avg 426.0 per question); estimated page tokens: 5911906 (avg 394127).
+Responses containing a number: 28/30. Entity-swap attribution errors: 0.
+Pages supplied: 12820 total (avg 427.3 per question); estimated page tokens: 11831110 (avg 394370).
 
 - Contradiction: 5 restatements injected into NVDA in a throwaway copy of the database; the clean company INTC produced 0 candidate(s) (pre-existing baseline: 0).
 - Management audit: 4 adjudicated statements available (requested 10); stored classes: missed=2, partially=2.
 
 ### Reading these numbers
 
-- Open-book accuracy: exact 9/15 (60.0% (35.7-80.2)); within 1% 12/15 (80.0% (54.8-93.0)).
+- Open-book accuracy: exact 21/30 (70.0% (52.1-83.3)); within 1% 25/30 (83.3% (66.4-92.7)).
 - Every prompt contained raw filing pages only (budget 400,000 tokens; no metric digest, asserted in code). Retrieval and context-assembly limits are part of this number, which is what makes it the honest document-QA measure.
-- Entity-swap attribution errors: 0. The `contradiction` and `management_audit` rows are deterministic checks (no LLM) and are not part of the model-graded total. Intervals are Wilson 95% CIs - at n=15 one answer is worth 6.7 percentage points.
+- Entity-swap attribution errors: 0. The `contradiction` and `management_audit` rows are deterministic checks (no LLM) and are not part of the model-graded total. Intervals are Wilson 95% CIs - at n=30 one answer is worth 3.3 percentage points.
 
 ### Missed or imprecise questions
 
-- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2016 (in US dollars)? (expected 4319000000.0, got 'ANSWER: $4,272,000,000')
-- [within 1%] What was ADVANCED MICRO DEVICES INC's net income in fiscal year 2016 (in US dollars)? (expected -498000000.0, got 'ANSWER: -$497 million')
-- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2017 (in US dollars)? (expected 5253000000.0, got 'ANSWER: $5,329 million')
+- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2016 (in US dollars)? (expected 4319000000.0, got 'ANSWER: $4,272 million')
+- [within 1%] What was ADVANCED MICRO DEVICES INC's net income in fiscal year 2016 (in US dollars)? (expected -498000000.0, got 'ANSWER: -497,000,000')
+- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2017 (in US dollars)? (expected 5253000000.0, got 'ANSWER: $5,329,000,000')
 - [wrong] What was ADVANCED MICRO DEVICES INC's net income in fiscal year 2017 (in US dollars)? (expected -33000000.0, got 'ANSWER: $43 million')
 - [within 1%] What was NVIDIA Corporation's revenue in fiscal year 2014 (in US dollars)? (expected 4130000000.0, got 'ANSWER: $4,130,162,000')
 - [within 1%] What was NVIDIA Corporation's net income in fiscal year 2014 (in US dollars)? (expected 440000000.0, got 'ANSWER: 439,990,000')
+- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2015 (in US dollars)? (expected 4682000000.0, got 'ANSWER: Not stated in the provided pages.')
+- [within 1%] What was NVIDIA Corporation's net income in fiscal year 2015 (in US dollars)? (expected 631000000.0, got 'ANSWER: $630,587,000')
+- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2016 (in US dollars)? (expected 5010000000.0, got 'ANSWER: Not disclosed in the supplied pages.')
 <!-- accuracy:live-open-book:end -->
 
 <!-- benchmarks:start -->
