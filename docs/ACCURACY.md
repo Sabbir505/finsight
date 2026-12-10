@@ -97,33 +97,49 @@ Mode: `live --mode open-book` - the prompt contains only raw document pages asse
 
 | category | graded by | n | exact | exact acc % (Wilson 95% CI) | within 1% | within-1% acc % (Wilson 95% CI) | recall / agreement |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| numeric_qa | model | 10 | 6/10 | 60.0% (31.3-83.2) | 6/10 | 60.0% (31.3-83.2) | - |
+| numeric_qa | model | 30 | 8/30 | 26.7% (14.2-44.4) | 10/30 | 33.3% (19.2-51.2) | - |
 | longitudinal | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |
 | cross_company | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |
 | scale_trap | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |
 | period_trap | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |
 | contradiction | deterministic | 5 | 5/5 | 100.0% (56.6-100.0) | 5/5 | 100.0% (56.6-100.0) | 5/5 (recall) |
 | management_audit | deterministic | 4 | 4/4 | 100.0% (51.0-100.0) | 4/4 | 100.0% (51.0-100.0) | 4/4 (agreement) |
-| **total (model-graded)** | | 10 | 6/10 | 60.0% (31.3-83.2) | 6/10 | 60.0% (31.3-83.2) | - |
+| **total (model-graded)** | | 30 | 8/30 | 26.7% (14.2-44.4) | 10/30 | 33.3% (19.2-51.2) | - |
 
-Responses containing a number: 7/10. Entity-swap attribution errors: 0.
-Pages supplied: 161 total (avg 16.1 per question); estimated page tokens: 143758 (avg 14375).
+Responses containing a number: 14/30. Entity-swap attribution errors: 0.
+Pages supplied: 515 total (avg 17.2 per question); estimated page tokens: 445385 (avg 14846).
 
 - Contradiction: 5 restatements injected into NVDA in a throwaway copy of the database; the clean company INTC produced 0 candidate(s) (pre-existing baseline: 0).
 - Management audit: 4 adjudicated statements available (requested 10); stored classes: missed=2, partially=2.
 
 ### Reading these numbers
 
-- Open-book accuracy: exact 6/10 (60.0% (31.3-83.2)); within 1% 6/10 (60.0% (31.3-83.2)).
+- Open-book accuracy: exact 8/30 (26.7% (14.2-44.4)); within 1% 10/30 (33.3% (19.2-51.2)).
 - Every prompt contained raw filing pages only (budget 20,000 tokens; no metric digest, asserted in code). Retrieval and context-assembly limits are part of this number, which is what makes it the honest document-QA measure.
-- Entity-swap attribution errors: 0. The `contradiction` and `management_audit` rows are deterministic checks (no LLM) and are not part of the model-graded total. Intervals are Wilson 95% CIs - at n=10 one answer is worth 10.0 percentage points.
+- Entity-swap attribution errors: 0. The `contradiction` and `management_audit` rows are deterministic checks (no LLM) and are not part of the model-graded total. Intervals are Wilson 95% CIs - at n=30 one answer is worth 3.3 percentage points.
 
 ### Missed or imprecise questions
 
-- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2012 (in US dollars)? (expected 3997930000.0, got 'ANSWER: Not provided in the supplied pages.')
-- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2016 (in US dollars)? (expected 4319000000.0, got 'ANSWER: Not available in the supplied pages.')
-- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2013 (in US dollars)? (expected 4280159000.0, got "ANSWER: The supplied pages do not contain NVIDIA's revenue for fiscal year 2013, so I cannot provide that figure from this document set.")
-- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2017 (in US dollars)? (expected 5253000000.0, got 'ANSWER: Not available in the provided pages.')
+- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2012 (in US dollars)? (expected 3997930000.0, got 'ANSWER: Not available in the supplied pages')
+- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2016 (in US dollars)? (expected 4319000000.0, got 'ANSWER: Not disclosed in the supplied pages')
+- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2013 (in US dollars)? (expected 4280159000.0, got 'ANSWER: NOT_FOUND')
+- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2017 (in US dollars)? (expected 5253000000.0, got 'ANSWER: Not found in the provided pages.')
+- [wrong] What was Intel Corporation's revenue in fiscal year 2017 (in US dollars)? (expected 62761000000.0, got 'ANSWER: Not available in the supplied pages')
+- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2014 (in US dollars)? (expected 4130000000.0, got 'ANSWER: Not found in the supplied document.')
+- [within 1%] What was NVIDIA Corporation's net income in fiscal year 2014 (in US dollars)? (expected 440000000.0, got 'ANSWER: $439,990,000')
+- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2018 (in US dollars)? (expected 6475000000.0, got 'ANSWER: Cannot be determined from the provided pages (no fiscal year 2018 revenue figure is disclosed in these excerpts)')
+- [wrong] What was Intel Corporation's revenue in fiscal year 2018 (in US dollars)? (expected 70848000000.0, got 'ANSWER: NOT_FOUND_IN_DOCUMENT')
+- [wrong] What was Intel Corporation's net income in fiscal year 2018 (in US dollars)? (expected 21053000000.0, got 'ANSWER: Cannot be determined from the supplied pages')
+- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2015 (in US dollars)? (expected 4682000000.0, got 'ANSWER: Not available in the supplied pages (no fiscal year 2015 revenue figure appears in these excerpts).')
+- [within 1%] What was NVIDIA Corporation's net income in fiscal year 2015 (in US dollars)? (expected 631000000.0, got 'ANSWER: $630,587,000')
+- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2019 (in US dollars)? (expected 6731000000.0, got 'ANSWER: Not found in the supplied filings.')
+- [wrong] What was ADVANCED MICRO DEVICES INC's net income in fiscal year 2019 (in US dollars)? (expected 341000000.0, got 'ANSWER: Not available in the provided pages.')
+- [wrong] What was Intel Corporation's revenue in fiscal year 2019 (in US dollars)? (expected 71965000000.0, got 'ANSWER: Not available in the supplied pages')
+- [wrong] What was Intel Corporation's net income in fiscal year 2019 (in US dollars)? (expected 21048000000.0, got 'ANSWER: Not determinable from the supplied pages (no fiscal year 2019 net income figure is included).')
+- [wrong] What was NVIDIA Corporation's revenue in fiscal year 2016 (in US dollars)? (expected 5010000000.0, got 'ANSWER: Not found in the supplied pages')
+- [wrong] What was NVIDIA Corporation's net income in fiscal year 2016 (in US dollars)? (expected 614000000.0, got 'ANSWER: Not found in the provided pages.')
+- [wrong] What was ADVANCED MICRO DEVICES INC's revenue in fiscal year 2020 (in US dollars)? (expected 9763000000.0, got 'ANSWER: Not available in the supplied pages (no fiscal year 2020 revenue figure is disclosed in these excerpts).')
+- [wrong] What was ADVANCED MICRO DEVICES INC's net income in fiscal year 2020 (in US dollars)? (expected 2490000000.0, got 'ANSWER: Not available in the supplied pages')
 <!-- accuracy:live-open-book:end -->
 
 <!-- benchmarks:start -->
