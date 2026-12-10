@@ -46,7 +46,7 @@ def _headers() -> dict:
     }
 
 
-LONG_REQUEST_S = 120.0  # attempts longer than this are not retried on transport failure
+LONG_REQUEST_S = 900.0  # observed server cutoff is ~1000s; don't retry requests that ran this long
 
 
 def call(
