@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { useCompany, withCompany } from "../company";
+import { Listbox } from "./UI";
 import type { OverviewData, SettingsData } from "../types";
 
 const NAV = [
@@ -64,19 +65,14 @@ export function Layout() {
       <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-panel md:flex">
         <div className="px-4 pt-5 pb-4">
           <div className="text-[17px] font-semibold tracking-tight text-ink">FinSight</div>
-          <select
-            value={companyId ?? ""}
-            onChange={(event) => setCompanyId(Number(event.target.value))}
-            aria-label="Active company"
-            className="mt-2 w-full cursor-pointer truncate rounded-sm border border-line2 bg-panel px-2 py-1 text-[11px] text-muted hover:text-ink focus:border-brass/60 focus:outline-none"
-          >
-            {companies.length === 0 && <option value="">No companies</option>}
-            {companies.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.ticker} · {row.name}
-              </option>
-            ))}
-          </select>
+          <Listbox
+            className="mt-2"
+            ariaLabel="Active company"
+            value={companyId}
+            onChange={setCompanyId}
+            buttonClassName="text-[11px] text-muted py-1"
+            options={companies.map((row) => ({ value: row.id, label: `${row.ticker} · ${row.name}` }))}
+          />
           <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-faint">
             <span className="truncate">
               {current
@@ -139,17 +135,13 @@ export function Layout() {
         {navOpen && (
           <nav aria-label="Mobile navigation"
             className="border-b border-line bg-panel px-2 py-2 md:hidden">
-            <select
-              value={companyId ?? ""}
-              onChange={(event) => setCompanyId(Number(event.target.value))}
-              aria-label="Active company"
-              className="mb-2 w-full rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-muted"
-            >
-              {companies.length === 0 && <option value="">No companies</option>}
-              {companies.map((row) => (
-                <option key={row.id} value={row.id}>{row.ticker} · {row.name}</option>
-              ))}
-            </select>
+            <Listbox
+              className="mb-2"
+              ariaLabel="Active company"
+              value={companyId}
+              onChange={setCompanyId}
+              options={companies.map((row) => ({ value: row.id, label: `${row.ticker} · ${row.name}` }))}
+            />
             {NAV.map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setNavOpen(false)}
                 className={({ isActive }) =>

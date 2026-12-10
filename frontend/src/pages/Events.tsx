@@ -3,7 +3,7 @@ import { api } from "../api";
 import { useCompany, withCompany } from "../company";
 import { eventsByYearOption } from "../charts";
 import { Chart } from "../components/Chart";
-import { Chip, Empty, ErrorState, Loading, PageHeader, Section, SourceLink } from "../components/UI";
+import { Chip, Empty, ErrorState, Listbox, Loading, PageHeader, Section, SourceLink } from "../components/UI";
 import type { EventRow, ManagementStatement } from "../types";
 
 export function Events() {
@@ -65,19 +65,29 @@ export function Events() {
           option={eventsByYearOption(years, byYear)} />
       </Section>
 
-      <div className="mt-6 flex flex-wrap items-center gap-2">
-        <label className="text-xs text-faint" htmlFor="cat">Category</label>
-        <select id="cat" value={category} onChange={(e) => setCategory(e.target.value)}
-          className="rounded-sm border border-line2 bg-panel px-2 py-1 text-xs text-ink">
-          <option value="all">All categories</option>
-          {categories.map((c) => <option key={c} value={c}>{c.replaceAll("_", " ")}</option>)}
-        </select>
-        <label className="ml-3 text-xs text-faint" htmlFor="yr">Year</label>
-        <select id="yr" value={year} onChange={(e) => setYear(e.target.value)}
-          className="rounded-sm border border-line2 bg-panel px-2 py-1 text-xs text-ink">
-          <option value="all">All years</option>
-          {years.map((y) => <option key={y} value={y}>FY{y}</option>)}
-        </select>
+      <div className="mt-6 flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-faint">Category</span>
+          <Listbox
+            className="w-48"
+            ariaLabel="Filter by category"
+            value={category}
+            onChange={setCategory}
+            options={[{ value: "all", label: "All categories" },
+              ...categories.map((c) => ({ value: c, label: c.replaceAll("_", " ") }))]}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-faint">Year</span>
+          <Listbox
+            className="w-32"
+            ariaLabel="Filter by year"
+            value={year}
+            onChange={setYear}
+            options={[{ value: "all", label: "All years" },
+              ...years.map((y) => ({ value: String(y), label: `FY${y}` }))]}
+          />
+        </div>
         <span className="ml-auto text-xs text-faint">{filtered.length} shown</span>
       </div>
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 export function Section({
@@ -103,6 +103,90 @@ export function SourceLink({
 export function Delta({ value, children }: { value: number | null | undefined; children: ReactNode }) {
   const tone = value === null || value === undefined ? "text-faint" : value >= 0 ? "text-up" : "text-down";
   return <span className={`num ${tone}`}>{children}</span>;
+}
+
+export interface ListboxOption<T extends string | number> {
+  value: T;
+  label: string;
+}
+
+export function Listbox<T extends string | number>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  className = "",
+  buttonClassName = "",
+  dropdownPosition = "down",
+}: {
+  value: T | null;
+  options: ListboxOption<T>[];
+  onChange: (value: T) => void;
+  ariaLabel: string;
+  className?: string;
+  buttonClassName?: string;
+  dropdownPosition?: "down" | "up";
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const current = options.find((option) => option.value === value) ?? null;
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className={`relative ${className}`}>
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel}
+        onClick={() => setOpen((isOpen) => !isOpen)}
+        className={`flex w-full items-center justify-between gap-2 rounded-sm border border-line2 bg-panel px-2.5 py-1.5 text-left text-[13px] text-ink transition-colors hover:border-faint/70 focus:border-brass focus:outline-none ${buttonClassName}`}>
+        <span className="truncate">{current?.label ?? "Select…"}</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"
+          className={`shrink-0 text-faint transition-transform ${open ? "rotate-180" : ""}`}>
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <ul role="listbox" aria-label={ariaLabel}
+          className={`absolute left-0 right-0 z-40 max-h-72 min-w-40 overflow-y-auto rounded-sm border border-line bg-panel py-1 shadow-[0_8px_24px_rgba(28,30,32,0.10)] ${
+            dropdownPosition === "up" ? "bottom-full mb-1" : "top-full mt-1"
+          }`}>
+          {options.map((option) => {
+            const active = option.value === value;
+            return (
+              <li key={String(option.value)}>
+                <button type="button" role="option" aria-selected={active}
+                  onClick={() => { onChange(option.value); setOpen(false); }}
+                  className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[13px] transition-colors ${
+                    active ? "bg-panel2 font-medium text-ink" : "text-muted hover:bg-panel2/60 hover:text-ink"
+                  }`}>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
+                    aria-hidden="true" className={`shrink-0 text-brass ${active ? "" : "invisible"}`}>
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                  <span className="truncate">{option.label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 export function PageHeader({ title, sub }: { title: string; sub?: ReactNode }) {

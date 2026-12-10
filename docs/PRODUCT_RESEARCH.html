@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FinSight Product Research</title>
+<style>
+  :root {
+    --bg: #f7f7f4; --panel: #fcfcfa; --panel2: #ecece8; --line: #e2e2dd;
+    --ink: #1c1e20; --muted: #5b626a; --faint: #6f767d; --brass: #8a6d2f;
+    --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.7 var(--sans); }
+  .shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+  nav.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto;
+             padding: 40px 24px; border-right: 1px solid var(--line); font-size: 13px; }
+  nav.toc .brand { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 4px; }
+  nav.toc .sub { color: var(--faint); font-size: 11px; margin-bottom: 20px; }
+  nav.toc a { display: block; color: var(--muted); text-decoration: none; padding: 3px 0; border-left: 2px solid transparent; padding-left: 10px; }
+  nav.toc a:hover { color: var(--ink); }
+  nav.toc a.lvl3 { padding-left: 22px; font-size: 12px; }
+  main { min-width: 0; padding: 48px 56px 96px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+  h2 { font-size: 20px; margin: 44px 0 12px; padding-top: 20px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  h4 { font-size: 14px; margin: 20px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  strong { font-weight: 600; }
+  em { color: var(--muted); }
+  a { color: var(--brass); }
+  code { font-family: var(--mono); font-size: 12.5px; background: var(--panel2); padding: 1px 5px; border-radius: 3px; }
+  pre { background: var(--panel); border: 1px solid var(--line); padding: 14px 16px; overflow-x: auto; border-radius: 4px; }
+  pre code { background: none; padding: 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 22px; max-width: 78ch; }
+  li { margin: 3px 0; }
+  li.nested { list-style: none; margin-left: 18px; }
+  blockquote { margin: 16px 0; padding: 8px 16px; border-left: 3px solid var(--brass); color: var(--muted); background: var(--panel); }
+  hr { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
+  .table-wrap { overflow-x: auto; margin: 16px 0 22px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; background: var(--panel); }
+  th { text-align: left; font-weight: 500; color: var(--faint); font-size: 12px;
+        padding: 8px 12px; border-bottom: 1px solid var(--brass); background: var(--panel2); white-space: nowrap; }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; }
+    nav.toc { position: static; max-height: none; border-right: none; border-bottom: 1px solid var(--line); }
+    main { padding: 28px 20px 64px; }
+  }
+  @media print {
+    nav.toc { display: none; }
+    .shell { display: block; }
+    body { background: #fff; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="toc" aria-label="Table of contents">
+    <div class="brand">FinSight</div>
+    <div class="sub">Product research · 2026-12-10</div>
+    <a class="lvl2" href="#0-where-the-product-stands">0. Where the product stands</a>
+<a class="lvl2" href="#1-uniqueness-what-finsight-can-do-that-these-products-cannot">1. Uniqueness: what FinSight can do that these products cannot</a>
+<a class="lvl3" href="#1-1-exhaustive-investigations-with-a-coverage-receipt">1.1 Exhaustive investigations with a coverage receipt</a>
+<a class="lvl3" href="#1-2-the-claim-ledger-every-number-has-a-receipt">1.2 The claim ledger: every number has a receipt</a>
+<a class="lvl3" href="#1-3-management-accountability-over-15-years">1.3 Management accountability over 15 years</a>
+<a class="lvl3" href="#1-4-the-contradiction-and-disclosure-change-engine">1.4 The contradiction and disclosure-change engine</a>
+<a class="lvl3" href="#1-5-entity-safe-peer-divergence-in-one-context">1.5 Entity-safe peer divergence in one context</a>
+<a class="lvl3" href="#1-6-what-not-to-be">1.6 What not to be</a>
+<a class="lvl2" href="#2-maximizing-a-4m-token-subq-savant">2. Maximizing a 4M-token SubQ Savant</a>
+<a class="lvl3" href="#2-1-api-capabilities-finsight-is-not-using-yet">2.1 API capabilities FinSight is not using yet</a>
+<a class="lvl3" href="#2-2-context-assembly">2.2 Context assembly</a>
+<a class="lvl3" href="#2-3-multi-pass-investigation-blueprint">2.3 Multi-pass investigation blueprint</a>
+<a class="lvl3" href="#2-4-cross-company-synthesis">2.4 Cross-company synthesis</a>
+<a class="lvl3" href="#2-5-contradiction-hunting">2.5 Contradiction hunting</a>
+<a class="lvl3" href="#2-6-management-vs-outcome-auditing">2.6 Management-vs-outcome auditing</a>
+<a class="lvl3" href="#2-7-question-routing-and-decomposition">2.7 Question routing and decomposition</a>
+<a class="lvl3" href="#2-8-output-structuring">2.8 Output structuring</a>
+<a class="lvl3" href="#2-9-validation-loops">2.9 Validation loops</a>
+<a class="lvl3" href="#2-10-budget-caching-batching-timeouts">2.10 Budget, caching, batching, timeouts</a>
+<a class="lvl3" href="#2-11-evaluation">2.11 Evaluation</a>
+<a class="lvl2" href="#3-user-value-by-persona">3. User value by persona</a>
+<a class="lvl3" href="#3-1-researcher-academic-analyst-due-diligence">3.1 Researcher (academic, analyst, due-diligence)</a>
+<a class="lvl3" href="#3-2-investor-analyst">3.2 Investor / analyst</a>
+<a class="lvl3" href="#3-3-student">3.3 Student</a>
+<a class="lvl2" href="#4-prioritization-top-10-by-impact-vs-effort">4. Prioritization: top 10 by impact vs effort</a>
+<a class="lvl3" href="#suggested-mvp-sequence">Suggested MVP sequence</a>
+<a class="lvl3" href="#what-the-5-minute-demo-should-show">What the 5-minute demo should show</a>
+<a class="lvl3" href="#anti-goals-for-the-mvp">Anti-goals for the MVP</a>
+<a class="lvl2" href="#appendix-evidence-anchors">Appendix: evidence anchors</a>
+  </nav>
+  <main>
+    <h1 id="finsight-product-research">FinSight Product Research</h1>
+<p><strong>Date:</strong> 2026-12-10 <strong>Scope:</strong> product direction, long-context strategy, user value, prioritization <strong>Method:</strong> read-only review of the FinSight codebase (<code>backend/app/services/*</code>), SubQ Savant API docs (docs.subq.ai), competitor product/pricing pages, and recent research on long-context QA, financial QA and 10-K disclosure.</p>
+<hr />
+<h2 id="0-where-the-product-stands">0. Where the product stands</h2>
+<p>What actually exists, from the code rather than the pitch:</p>
+<ul>
+<li><strong>Provenance layer.</strong> Page-level text from normalized PDF renditions, section headings, FTS5, content-hash dedupe, XBRL metrics attributed back to filing pages (<code>documents.py</code>, <code>extraction.py</code>).</li>
+<li><strong>Deterministic layer.</strong> Margins/FCF/CAGR in pure Python (<code>calculations.py</code>), heuristic event detection with explicit relationships (<code>events.py</code>), management-statement extraction (<code>statements.py</code>).</li>
+<li><strong>Context assembly</strong> (<code>context.py</code>). Four digest sources (profile, metrics, events, statements) plus pages ranked by keyword overlap and section priority, filled to one budget; excluded documents recorded.</li>
+<li><strong>Investigation</strong> (<code>investigations.py</code>). Exactly <strong>one</strong> Savant call (900 s timeout), a prompt-only JSON schema, one JSON-repair retry, then claim validation.</li>
+<li><strong>API client</strong> (<code>savant.py</code>). Plain <code>/responses</code> text calls. No <code>json_schema</code>, no file inputs, no conversations, no function calling, no streaming.</li>
+<li><strong>Evidence validation</strong> (<code>evidence.py</code>). Regex-extracted numbers matched against cited page text and a flat list of calculation values; statuses <code>verified</code>, <code>unverifiable</code>, <code>unsupported</code>; <code>contradictory</code> is reserved but never produced.</li>
+<li><strong>Claim shape</strong> (<code>schemas.py</code>). <code>text</code>, <code>claim_type</code>, <code>evidence_ids</code>, <code>confidence</code>. No entity, period, metric, value or unit.</li>
+</ul>
+<p>The foundation is strong. The gap is not data breadth; it is <strong>investigation depth</strong> and <strong>claim structure</strong>. Everything below follows from that.</p>
+<p>Competitive center of gravity:</p>
+<div class='table-wrap'><table><thead><tr>
+<th>Product</th>
+<th>Center of gravity</th>
+<th>Gap FinSight can own</th>
+</tr></thead><tbody>
+<tr>
+<td>Koyfin</td>
+<td>Market analytics, charts, macro dashboards; filings are one feature</td>
+<td>No deep cross-document reasoning over filings</td>
+</tr>
+<tr>
+<td>FinChat / Fiscal.ai</td>
+<td>Citation-backed AI assistant over licensed fundamentals</td>
+<td>Chat answers over standardized data, not audited investigations over primary documents</td>
+</tr>
+<tr>
+<td>AlphaSense (+ BamSEC)</td>
+<td>Enterprise search across 500M+ documents, generative search, expert transcripts, Canalyst models</td>
+<td>Passage citations, not per-claim numeric verification against XBRL; enterprise pricing</td>
+</tr>
+<tr>
+<td>BamSEC</td>
+<td>Fast filing reader, table export, filing comparison</td>
+<td>Finds and organizes; does not synthesize or audit</td>
+</tr>
+<tr>
+<td>Bloomberg</td>
+<td>The terminal: everything, everywhere</td>
+<td>Cost and complexity; not a focused evidence-checked research memo</td>
+</tr>
+</tbody></table></div>
+<hr />
+<h2 id="1-uniqueness-what-finsight-can-do-that-these-products-cannot">1. Uniqueness: what FinSight can do that these products cannot</h2>
+<p>The differentiator is not &quot;long context&quot; by itself (it is becoming a commodity) and not &quot;AI over filings&quot; (already crowded). It is the combination of three assets that compound:</p>
+<ol>
+<li><strong>A very long context</strong> (4M tokens) that can hold an entire multi-year corpus at once.</li>
+<li><strong>A structured layer</strong> (XBRL facts, deterministic calculations, events, statements) that gives the model ground truth to reason <em>against</em>, not just text to summarize.</li>
+<li><strong>Evidence validation</strong> that turns model output into auditable claims with a pass/fail status.</li>
+</ol>
+<p>Long context alone produces plausible prose. Structured data alone produces dashboards. Validation alone is a feature. Together they enable products nobody else in this list ships.</p>
+<h3 id="1-1-exhaustive-investigations-with-a-coverage-receipt">1.1 Exhaustive investigations with a coverage receipt</h3>
+<p><strong>What it is.</strong> An investigation mode that reads the <em>whole</em> corpus for the selected companies, and reports exactly what was read and what was excluded (&quot;all 15 NVIDIA 10-Ks, 2,847 pages; 0 excluded&quot; or &quot;AMD FY2021-FY2023 excluded for budget&quot;). Exhaustiveness is a first-class output, not a hope.</p>
+<p><strong>Why FinSight.</strong> Retrieval-based tools can only say &quot;here are the top passages&quot;. A long-context system can say &quot;I considered every page&quot;. FinanceBench shows the gap: long-context GPT-4-Turbo scored 79% on filing QA versus 50% with a single vector store, and 85% with oracle evidence pages. The binding constraint is <em>access to the right information</em>, and exhaustive context is the most direct way to remove retrieval misses. For diligence questions (&quot;has this risk ever been disclosed?&quot;, &quot;did they ever mention X?&quot;), absence is as important as presence, and only exhaustive reading can support a negative claim.</p>
+<p><strong>Who cares.</strong> Analysts doing diligence, researchers testing a hypothesis, anyone who needs &quot;no page was skipped&quot; rather than &quot;the top 8 chunks looked relevant&quot;.</p>
+<h3 id="1-2-the-claim-ledger-every-number-has-a-receipt">1.2 The claim ledger: every number has a receipt</h3>
+<p><strong>What it is.</strong> The primary artifact is not a chat transcript or a memo. It is a ledger of typed claims, each with entity, period, metric, value, unit, evidence ids, a supporting quote, and a validation status. The memo is a <em>view</em> over the ledger. Every figure in every report can be clicked back to the XBRL fact and the page, or flagged.</p>
+<p><strong>Why FinSight.</strong> AlphaSense and FinChat cite passages. None of them validate each figure deterministically against the company&#x27;s own XBRL and against the cited page. FinanceBench and Fin-RATE both document that plausible-but-wrong numbers are the dominant failure mode; a citation does not catch a number that is wrong but <em>present</em> on the page. FinSight&#x27;s deterministic layer can. This is a trust product, not a search product.</p>
+<p><strong>Who cares.</strong> Anyone who will put the output in front of a client, a committee or a grade. It is also the best demo: show a claim being flagged as unsupported in real time.</p>
+<h3 id="1-3-management-accountability-over-15-years">1.3 Management accountability over 15 years</h3>
+<p><strong>What it is.</strong> Extract every forward-looking management statement from each 10-K (&quot;we expect...&quot;, &quot;we believe...&quot;, &quot;we will...&quot;), then check it against what later filings actually reported. Output: a promise-vs-outcome scorecard with both sides cited, classified as realized / partially / missed / not evaluable, plus a calibration profile over time.</p>
+<p><strong>Why FinSight.</strong> This requires all 15 years in one context <em>and</em> structured metrics <em>and</em> statement extraction. A retrieval tool cannot reliably join a 2016 promise to a 2020 outcome; a data terminal does not read prose. The academic literature supports the value: management forecasts are systematically optimistic and investors do not fully anticipate the bias. The product makes the bias legible per company and per topic (capex, margins, demand, competition).</p>
+<p><strong>Who cares.</strong> Investors (is this management credible?), researchers (calibration studies), students (how to read MD&amp;A critically).</p>
+<h3 id="1-4-the-contradiction-and-disclosure-change-engine">1.4 The contradiction and disclosure-change engine</h3>
+<p><strong>What it is.</strong> A dedicated pass that finds where a company&#x27;s story changed or contradicted itself: risk factors added or removed, a metric restated, a narrative claim that conflicts with the XBRL number, a policy change, a hedge that appeared, a claim that flipped between years or between sections. Output is a structured contradiction graph (claim A [S#] vs claim B [S#], type, severity), not a list of vibes.</p>
+<p><strong>Why FinSight.</strong> &quot;Lazy Prices&quot; (Cohen, Malloy &amp; Nguyen) shows 10-K language changes, especially in risk factors, carry substantial return predictability; investors underreact. BamSEC has document comparison but no interpretation; AI chat tools summarize each document separately. A long-context model with deterministic candidate generation can adjudicate cross-year contradictions with page evidence. The hybrid matters: regex/diff proposes, the model disposes, the validator checks.</p>
+<p><strong>Who cares.</strong> Investors (change is signal), researchers (disclosure studies), students (see how a company&#x27;s story evolves).</p>
+<h3 id="1-5-entity-safe-peer-divergence-in-one-context">1.5 Entity-safe peer divergence in one context</h3>
+<p><strong>What it is.</strong> Compare NVIDIA and AMD over overlapping periods in a single investigation, with every comparative claim required to name both entities and periods and cite both evidence sets. A validator checks that each number actually belongs to the named company (XBRL attribution) and the named period (document year).</p>
+<p><strong>Why FinSight.</strong> Fin-RATE documents exactly this failure: accuracy drops 18.6% on longitudinal tasks and 14.35% on cross-entity tasks, driven by comparison hallucinations and temporal/entity mismatches. Most tools avoid the problem by doing one company at a time and leaving synthesis to the human. FinSight can do per-company passes first, then a comparison pass over verified findings, and <em>mechanically</em> check attribution. Same context, two companies, no cross-contamination.</p>
+<p><strong>Who cares.</strong> Analysts writing comps and peer notes, researchers, students learning comparative analysis.</p>
+<h3 id="1-6-what-not-to-be">1.6 What not to be</h3>
+<ul>
+<li>Not a chat wrapper (&quot;ask anything about filings&quot;) - crowded, undifferentiated, and the weakest use of a 4M context.</li>
+<li>Not a dashboard or market-data terminal - Koyfin and Bloomberg win that, and FinSight has no price data.</li>
+<li>Not a generic document summarizer - summaries are the commodity layer.</li>
+<li>Not a search box - BamSEC and EDGAR full-text already exist.</li>
+<li>Not a transcript/expert-network product - different business.</li>
+</ul>
+<p>The wedge is: <strong>the auditable longitudinal investigation</strong>. Exhaustive reading, structured ground truth, and claim-level receipts, aimed at questions that span years and companies.</p>
+<hr />
+<h2 id="2-maximizing-a-4m-token-subq-savant">2. Maximizing a 4M-token SubQ Savant</h2>
+<h3 id="2-1-api-capabilities-finsight-is-not-using-yet">2.1 API capabilities FinSight is not using yet</h3>
+<p>The SubQ Responses API documents four things that map directly onto weaknesses in the current client:</p>
+<div class='table-wrap'><table><thead><tr>
+<th>Capability</th>
+<th>Current use</th>
+<th>Recommended use</th>
+</tr></thead><tbody>
+<tr>
+<td><code>text.format: {type: &quot;json_schema&quot;, name, strict, schema}</code></td>
+<td>Prompt-only JSON + one repair retry</td>
+<td>Native structured output per pass; small flat schemas; enums; <code>additionalProperties: false</code></td>
+</tr>
+<tr>
+<td>Files API (<code>file_id</code>)</td>
+<td>None</td>
+<td>Upload normalized PDFs once per document; reuse across investigations (experiment: confirm page provenance survives)</td>
+</tr>
+<tr>
+<td>Conversations / <code>previous_response_id</code></td>
+<td>None</td>
+<td>Multi-pass and follow-ups without resending the corpus each time (not available to zero-data-retention orgs)</td>
+</tr>
+<tr>
+<td>Function calling</td>
+<td>None</td>
+<td>Let the model call deterministic tools: <code>lookup_metric</code>, <code>calculate</code>, <code>fetch_page</code> - so arithmetic and lookups are always executed in code</td>
+</tr>
+</tbody></table></div>
+<p>Also available: <code>max_output_tokens</code> tuning, streaming (check the Responses endpoint), and the Decisions API for cheap classification (e.g., routing a question type) when a full generation is overkill.</p>
+<p>Caveat: server-stored conversations trade privacy for efficiency. For a local-first product, keep conversations opt-in and prefer <code>previous_response_id</code> within one investigation rather than persistent storage.</p>
+<h3 id="2-2-context-assembly">2.2 Context assembly</h3>
+<p><strong>Add coverage modes instead of one budget.</strong></p>
+<ul>
+<li><strong>Exhaustive</strong> - every page of every selected document. Default for one company; it usually fits.</li>
+<li><strong>Hybrid</strong> - all pages of the primary company, ranked pages of peers. Default for multi-company when exhaustive exceeds the safe budget.</li>
+<li><strong>Delta</strong> - the latest filing in full, earlier filings only where they differ from the prior year (see below). Best for longitudinal &quot;what changed&quot; questions.</li>
+<li><strong>Focused</strong> - current behavior. Best for narrow questions and interactive latency.</li>
+</ul>
+<p>Store the mode and a coverage receipt with each run; show it in the UI. Exhaustiveness should be a visible property, not an internal detail.</p>
+<p><strong>Deduplicate across years.</strong> 10-K boilerplate repeats heavily. If a page is byte-identical (or near-identical) to an earlier year&#x27;s page, include it once with aliases: <code>[S12] NVIDIA FY2019 10-K p.34 (identical in FY2020-FY2022, S12a-c)</code>. This cuts tokens dramatically while preserving the &quot;every page accounted for&quot; guarantee. Ingestion already hashes content; extend the idea across filings and pages.</p>
+<p><strong>Assemble by section, not just page.</strong> Pages are the provenance unit; Items are the semantic unit. Group pages into sections (Item 1, 1A, 7, 8...) and let the ranking operate on sections with page ranges. Delta mode then becomes &quot;changed sentences within Item 1A&quot;, which is exactly the Lazy Prices signal.</p>
+<p><strong>Order for the middle.</strong> Models attend unevenly across very long inputs (&quot;lost in the middle&quot; is well documented). Put the question and schema at the top <em>and</em> repeat the critical instructions at the bottom; place digests first and the most relevant raw pages near the end; group documents by company and chronologically within company; give every source a header with company, fiscal year, section and page so entity/time attribution is always visible.</p>
+<p><strong>Budget honestly.</strong> 3,872,000 is the input <em>ceiling</em>, not a target. Leave output headroom (16k-32k per pass), and cap input by measured latency: a 4M-token prefill may take several minutes; at ~1000 s the connection drops. Calibrate tokens/second once per deployment and set <code>safe_input_budget = tokens_per_second * 600</code>. Prefer several 300-800k passes over one 3.9M pass for anything that must finish reliably.</p>
+<p><strong>Keep evidence ids stable.</strong> <code>[S#]</code> ids must mean the same source across every pass of an investigation, so a claim from pass 2 can be verified in pass 4. If dedupe creates aliases, keep one canonical id with aliases.</p>
+<h3 id="2-3-multi-pass-investigation-blueprint">2.3 Multi-pass investigation blueprint</h3>
+<p>Replace the single call with a resumable pipeline. Each pass has its own small schema, its own context budget, and a checkpoint in SQLite.</p>
+<pre><code>P0  Route        classify question (lookup | trend | comparison | causal | audit | teaching)
+                 -&gt; pick recipe, companies, coverage mode, budget
+P1  Plan         decompose into 3-8 sub-questions; for each: evidence needed,
+                 years, sections, expected source types
+P2  Read         per company (parallel): whole corpus -&gt; structured reading notes
+                 (per section: what it says, page refs, tables, surprises)
+P3  Extract      per sub-question: atomic typed claims with [S#] + supporting quote
+P4  Verify       adversarial pass: try to falsify each claim against the corpus;
+                 plus deterministic checks (entity, period, unit, XBRL, calculation id)
+P5  Repair       only failed claims + their cited pages: correct or retract
+P6  Synthesize   memo written from verified claims only; unsupported kept in a
+                 separate &quot;flagged&quot; section, never silently dropped
+P7  Follow-up    optional drill-down in the same conversation (previous_response_id)</code></pre>
+<p>Why this shape:</p>
+<ul>
+<li><strong>It fits the timeout.</strong> Each pass is far below 4M tokens, so a failure costs one pass, not the whole investigation.</li>
+<li><strong>It gives the model a job per pass.</strong> &quot;Read and take notes&quot; is a different task from &quot;write the memo&quot;; mixing them in one prompt is why single-shot reports are shallow across some years and deep in others.</li>
+<li><strong>It creates checkpoints for validation.</strong> Deterministic gates between handoffs outperform a single end-of-pipeline check: the &quot;hallucination snowball&quot; study found hallucination survival dropped from 60.7% (no verification) to 16.2% with boundary gates, while an end-only check barely moved the needle (58.4%).</li>
+<li><strong>It makes the work visible.</strong> The UI can show the plan, the reading notes, the claims under verification, and the repair diff - which is exactly what a competition demo needs.</li>
+</ul>
+<p>The same pattern appears in recent research from different angles: ParSer separates parallel reading from lead-agent reasoning; SPD-RAG assigns a sub-agent per document; SLIDERS extracts into a reconciled relational state; DocChecker builds a cross-document property graph for contradiction detection. FinSight does not need their architectures, but the lesson is consistent: <strong>decouple reading, extraction, verification and synthesis.</strong></p>
+<h3 id="2-4-cross-company-synthesis">2.4 Cross-company synthesis</h3>
+<ul>
+<li><strong>Isolate first, compare second.</strong> Run P2/P3 per company. Never ask one pass to &quot;analyze NVDA and AMD&quot; from raw pages.</li>
+<li><strong>Compare verified findings, not raw text.</strong> P6 receives a comparison table of verified claims plus a small set of targeted pages for anything comparative.</li>
+<li><strong>Force a comparative claim template:</strong> <code>{metric, company_a, value_a, period_a, evidence_a, company_b, value_b, period_b, evidence_b, direction, magnitude}</code>. Free-form &quot;NVDA is more profitable&quot; is not a claim; the template is.</li>
+<li><strong>Validate attribution mechanically.</strong> Check the company in the claim against (a) the cited source&#x27;s company, (b) the XBRL owner of the value, and (c) the period against the document year. Fin-RATE&#x27;s cross-entity errors are exactly what this catches.</li>
+<li><strong>Normalize periods.</strong> NVIDIA&#x27;s fiscal year ends in January; AMD&#x27;s in December. State the basis in every comparison and refuse to compare mismatched periods without a label.</li>
+</ul>
+<h3 id="2-5-contradiction-hunting">2.5 Contradiction hunting</h3>
+<p>Do it as a hybrid: deterministic candidate generation, model adjudication, validator confirmation.</p>
+<p>Candidate generators (cheap, no LLM):</p>
+<ol>
+<li><strong>Metric restatements</strong> - same metric/year with different values across filings or XBRL tags.</li>
+<li><strong>Narrative vs number</strong> - a claim of &quot;record revenue&quot;/&quot;margin expansion&quot;/&quot;strong demand&quot; next to the XBRL series that says otherwise.</li>
+<li><strong>Risk-factor diff</strong> - added/removed/modified sentences in Item 1A between years.</li>
+<li><strong>Statement vs outcome</strong> - a promise followed by a miss (see 2.6).</li>
+<li><strong>Policy changes</strong> - &quot;we now recognize...&quot;, &quot;we changed our definition of...&quot;.</li>
+<li><strong>Cross-company inconsistency</strong> - same accounting treatment described differently by peers.</li>
+</ol>
+<p>Then the model adjudicates with full context: for each candidate, return <code>{type, severity, claim_a: {text, S#}, claim_b: {text, S#}, explanation, could_be_legitimate}</code>. The validator confirms both ids exist and both quotes appear on their cited pages. This turns &quot;contradictions&quot; from a string list into an auditable graph - and the &quot;could be legitimate&quot; field keeps it from crying wolf on restatements or genuine policy changes.</p>
+<p>A &quot;red team&quot; variant - <em>assume management is hiding something; find where the story is too convenient</em> - is a good demo and a good research tool, as long as every output remains a claim with evidence.</p>
+<h3 id="2-6-management-vs-outcome-auditing">2.6 Management-vs-outcome auditing</h3>
+<ul>
+<li><strong>Taxonomy first.</strong> Classify statements by type (revenue/demand, margin, capex, competition, liquidity, strategy, risk) and horizon (next year, 3-5 years, open-ended).</li>
+<li><strong>Link deterministically where possible.</strong> A capex statement for FY2019 links to the FY2019 and FY2020 XBRL capex; a demand statement may need a page-level outcome quote.</li>
+<li><strong>Adjudicate with both sides present.</strong> The pass receives the statement page and the later outcome page/metric, and must cite both. Outcome classes: <code>realized</code>, <code>partially</code>, <code>missed</code>, <code>reversed</code>, <code>not_evaluable</code>.</li>
+<li><strong>Score calibration, not vibes.</strong> Per company and per category: hit rate, optimism bias (promised vs delivered), and whether misses were acknowledged later.</li>
+<li><strong>Refuse ambiguity.</strong> &quot;We believe AI is a large opportunity&quot; is not a forecast. Mark it not evaluable rather than scoring it.</li>
+</ul>
+<h3 id="2-7-question-routing-and-decomposition">2.7 Question routing and decomposition</h3>
+<p>Not every question deserves a 4M-token investigation. Add a router:</p>
+<div class='table-wrap'><table><thead><tr>
+<th>Type</th>
+<th>Example</th>
+<th>Route</th>
+</tr></thead><tbody>
+<tr>
+<td>Lookup</td>
+<td>&quot;FY2024 revenue?&quot;</td>
+<td>XBRL + calculation, no LLM</td>
+</tr>
+<tr>
+<td>Trend</td>
+<td>&quot;gross margin path 2012-2026&quot;</td>
+<td>XBRL series + one small LLM pass for explanation</td>
+</tr>
+<tr>
+<td>Comparison</td>
+<td>&quot;NVDA vs AMD capex intensity&quot;</td>
+<td>Per-company structured pass + comparison template</td>
+</tr>
+<tr>
+<td>Causal</td>
+<td>&quot;why did margins compress in FY2023?&quot;</td>
+<td>Full multi-pass investigation</td>
+</tr>
+<tr>
+<td>Audit</td>
+<td>&quot;did management deliver on 2019 promises?&quot;</td>
+<td>Management-audit recipe</td>
+</tr>
+<tr>
+<td>Contradiction</td>
+<td>&quot;where has the story changed?&quot;</td>
+<td>Contradiction recipe</td>
+</tr>
+<tr>
+<td>Teaching</td>
+<td>&quot;explain this risk factor&quot;</td>
+<td>Small-context explainer with page evidence</td>
+</tr>
+</tbody></table></div>
+<p>For broad prompts (&quot;analyze NVIDIA&#x27;s evolution&quot;), P1 must produce a coverage matrix: sub-question x year range, so the investigation cannot quietly skip 2013 and 2014. The report&#x27;s limitations section should list uncovered cells.</p>
+<h3 id="2-8-output-structuring">2.8 Output structuring</h3>
+<ul>
+<li><strong>Native <code>json_schema</code></strong> instead of prompt-only JSON. Small, flat schemas per pass. Enums for claim types, statuses and outcome classes. No deep nesting.</li>
+<li><strong>Atomic typed claims.</strong> One fact per claim: <code>{claim_id, text, claim_type, entity, period, metric, value, unit, evidence_ids, supporting_quote, confidence}</code>. This is the single biggest upgrade to validation: the validator can check the <em>value</em> against XBRL, the <em>entity</em> against the source, and the <em>period</em> against the document year, instead of regex-matching prose.</li>
+<li><strong>Stable ids across passes.</strong> Claim ids and evidence ids must survive P3 -&gt; P4 -&gt; P5 so a repair maps to the original.</li>
+<li><strong>Allow abstention.</strong> An explicit <code>no_answer</code> / <code>insufficient_evidence</code> field is better than forcing a claim.</li>
+<li><strong>No free numbers in prose.</strong> If a number appears in the executive summary, it must reference a claim id. The report renderer can then annotate every figure with its status.</li>
+</ul>
+<h3 id="2-9-validation-loops">2.9 Validation loops</h3>
+<p>The current validator is a good start but has three structural limits worth fixing:</p>
+<ol>
+<li><strong>A flat list of calculation values is too permissive.</strong> Any number matching <em>any</em> calculation passes. Pass structured calculation records (<code>id, metric, year, value, unit</code>) and require claims to cite a specific one, then compare exactly.</li>
+<li><strong><code>contradictory</code> is never assigned.</strong> Implement it: if the cited source contains the same metric label with a different value, or XBRL disagrees with the claim, mark contradictory rather than unverifiable. Contradiction is more informative than &quot;not found&quot;.</li>
+<li><strong>Source appropriateness is unchecked.</strong> A claim about FY2020 citing a FY2015 page currently passes if the number happens to appear there. Add checks for entity, period and section.</li>
+</ol>
+<p>Then close the loop:</p>
+<ul>
+<li><strong>Repair pass</strong> on failures only (small context, fast): &quot;these claims were unsupported; correct them using the cited pages or retract them&quot;.</li>
+<li><strong>Cross-claim consistency</strong>: the same metric must not have two values in one report without an explicit reconciliation.</li>
+<li><strong>Final gate</strong>: the memo may only cite verified claims; everything else goes to a visible &quot;flagged&quot; section. The current product already refuses to hide unsupported claims - keep that as a hard rule.</li>
+</ul>
+<h3 id="2-10-budget-caching-batching-timeouts">2.10 Budget, caching, batching, timeouts</h3>
+<ul>
+<li><strong>Reading-note cache.</strong> Store per-document structured notes keyed by <code>(document content hash, prompt version)</code>. Future investigations reuse them instead of re-reading raw pages. This is the single best cost/latency optimization for a single-user workspace.</li>
+<li><strong>Conversation reuse.</strong> Within one investigation, pass <code>previous_response_id</code> so later passes inherit earlier context. Across investigations, start fresh (notes are the cross-investigation cache).</li>
+<li><strong>Parallelize per company.</strong> Independent companies can run concurrently; SQLite writes should be serialized or each worker gets its own connection.</li>
+<li><strong>Batch extraction, not generation.</strong> Since long context is the strength, read all years in one call per company rather than one call per year. Reserve small calls for repair and classification.</li>
+<li><strong>Checkpoint every pass.</strong> Persist plan, notes, claims and statuses. A dropped connection should resume at the next pass, not restart.</li>
+<li><strong>Cap by measured latency.</strong> Keep each call under ~500-700 s; set <code>max_output_tokens</code> to 16k-32k for analytical passes; stream if the API supports it to keep the connection alive and show progress.</li>
+<li><strong>Reuse files.</strong> Upload each normalized PDF once via the Files API and reference it by id where the input format allows; avoid re-sending unchanged bytes.</li>
+</ul>
+<h3 id="2-11-evaluation">2.11 Evaluation</h3>
+<p>Extend the existing A-E benchmarks with a golden set built from XBRL (answers are known):</p>
+<ul>
+<li><strong>Numeric QA</strong> - 30 lookups with exact answers; target 100% (deterministic route).</li>
+<li><strong>Longitudinal</strong> - CAGR, margin path, first year a metric crossed a threshold; target &gt;90%.</li>
+<li><strong>Cross-company</strong> - 20 comparative questions with entity-swap traps; measure entity-attribution errors (target 0).</li>
+<li><strong>Contradiction</strong> - seeded contradictions (edited pages) plus real restatements; measure precision/recall.</li>
+<li><strong>Management audit</strong> - 10 statements with known outcomes; measure classification accuracy.</li>
+<li><strong>Coverage</strong> - questions whose answer is on an excluded page; measure how often the coverage receipt predicted the miss.</li>
+</ul>
+<p>Track per run: verified claim rate, unsupported rate, contradiction recall, input tokens, latency, and cost per investigation. Put the numbers in the report&#x27;s methodology section - a competition judge will trust a product that measures itself.</p>
+<hr />
+<h2 id="3-user-value-by-persona">3. User value by persona</h2>
+<h3 id="3-1-researcher-academic-analyst-due-diligence">3.1 Researcher (academic, analyst, due-diligence)</h3>
+<div class='table-wrap'><table><thead><tr>
+<th>Idea</th>
+<th>Rationale</th>
+</tr></thead><tbody>
+<tr>
+<td>Exhaustive mode + coverage receipt</td>
+<td>&quot;No page skipped&quot; is the precondition for negative findings and reproducible research.</td>
+</tr>
+<tr>
+<td>Contradiction/change ledger with page-level diffs</td>
+<td>Turns 15 filings into a traceable history of what the company changed and when.</td>
+</tr>
+<tr>
+<td>Point-in-time replay (slice the corpus at a date)</td>
+<td>Answers &quot;what could an investor have known on date D?&quot; - the foundation of any event study.</td>
+</tr>
+<tr>
+<td>Reproducible methodology export (calculation records + evidence map)</td>
+<td>A research memo that can be audited is worth more than one that reads well.</td>
+</tr>
+<tr>
+<td>Mixed corpus: filings + my own PDFs</td>
+<td>Bring a data room, a paper or a broker note into the same investigation as the 10-Ks.</td>
+</tr>
+<tr>
+<td>Batch mode across companies</td>
+<td>Run one question across a sector and get a comparable table, not N chats.</td>
+</tr>
+</tbody></table></div>
+<h3 id="3-2-investor-analyst">3.2 Investor / analyst</h3>
+<div class='table-wrap'><table><thead><tr>
+<th>Idea</th>
+<th>Rationale</th>
+</tr></thead><tbody>
+<tr>
+<td>Management promise-vs-delivery scorecard</td>
+<td>Credibility is the most reusable output of a 10-K stack, and nobody ships it.</td>
+</tr>
+<tr>
+<td>Risk-factor change radar (added/removed/rewritten, severity-ranked)</td>
+<td>Research shows 10-K language changes, especially in risk factors, are predictive and underreacted to.</td>
+</tr>
+<tr>
+<td>&quot;What changed since the last filing&quot; brief</td>
+<td>The highest-frequency real workflow in filings research.</td>
+</tr>
+<tr>
+<td>Peer divergence view (margins, capex intensity, R&amp;D, working capital)</td>
+<td>Comparisons are where the analysis happens; entity-safe synthesis is the hard part.</td>
+</tr>
+<tr>
+<td>Claim-level trust UI (verified / unsupported / contradictory badges)</td>
+<td>The reason to use AI in an investment memo is speed; the reason not to is errors. This resolves the tension.</td>
+</tr>
+<tr>
+<td>Quarterly filings + 8-Ks</td>
+<td>A serious product cannot stay annual-only; 10-Qs are where the recent story lives.</td>
+</tr>
+</tbody></table></div>
+<h3 id="3-3-student">3.3 Student</h3>
+<div class='table-wrap'><table><thead><tr>
+<th>Idea</th>
+<th>Rationale</th>
+</tr></thead><tbody>
+<tr>
+<td>Page-grounded explainer (&quot;explain this section like I&#x27;m new, cite the page&quot;)</td>
+<td>Learn from the primary source, not from a summary of it.</td>
+</tr>
+<tr>
+<td>Guided case study (compare two companies with prompts and checkpoints)</td>
+<td>Turns reading into an active exercise.</td>
+</tr>
+<tr>
+<td>Quiz/flashcards generated from filings with page evidence</td>
+<td>Retrieval practice, and every answer is checkable.</td>
+</tr>
+<tr>
+<td>Timeline storytelling (company history reconstructed from its own filings)</td>
+<td>Makes 15 years of documents feel like a narrative.</td>
+</tr>
+<tr>
+<td>Glossary extracted from filings (&quot;what does <em>backlog</em> mean here?&quot;)</td>
+<td>Domain vocabulary is the usual blocker for students.</td>
+</tr>
+<tr>
+<td>Socratic mode (ask before telling)</td>
+<td>The difference between a tutor and an answer machine.</td>
+</tr>
+</tbody></table></div>
+<hr />
+<h2 id="4-prioritization-top-10-by-impact-vs-effort">4. Prioritization: top 10 by impact vs effort</h2>
+<p>Impact = product/competition value; effort = engineering + validation. Scores 1-5.</p>
+<div class='table-wrap'><table><thead><tr>
+<th>#</th>
+<th>Idea</th>
+<th>Impact</th>
+<th>Effort</th>
+<th>Build next?</th>
+</tr></thead><tbody>
+<tr>
+<td>1</td>
+<td>Native <code>json_schema</code> structured outputs per pass</td>
+<td>4</td>
+<td>1</td>
+<td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Claim repair loop (validate -&gt; targeted re-ask -&gt; re-validate)</td>
+<td>4</td>
+<td>1</td>
+<td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Exhaustive coverage mode + coverage receipt in the UI</td>
+<td>4</td>
+<td>1.5</td>
+<td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Typed atomic claims (entity, period, metric, value, unit) + attribution checks</td>
+<td>5</td>
+<td>2</td>
+<td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Multi-pass investigation orchestrator (plan/read/verify/synthesize) with checkpoints</td>
+<td>5</td>
+<td>3</td>
+<td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Contradiction and disclosure-change ledger</td>
+<td>5</td>
+<td>3</td>
+<td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Management promise-vs-outcome scorecard</td>
+<td>5</td>
+<td>3</td>
+<td><strong>Yes</strong> (after 4-5)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Entity-safe peer comparison pipeline</td>
+<td>4</td>
+<td>2.5</td>
+<td><strong>Yes</strong> (after 5)</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Cross-year page dedupe + delta context mode</td>
+<td>3</td>
+<td>2</td>
+<td>Later</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Reading-note cache + follow-up conversations</td>
+<td>3</td>
+<td>2</td>
+<td>Later</td>
+</tr>
+</tbody></table></div>
+<p><strong>Notes on the ranking</strong></p>
+<ol>
+<li><strong>Structured outputs</strong> - the API supports it today; it removes the repair-retry failure mode and makes every downstream parser simpler. Lowest effort, immediate reliability win.</li>
+<li><strong>Repair loop</strong> - validation already produces the failure list; feeding it back is a small change with a large visible quality jump.</li>
+<li><strong>Exhaustive mode</strong> - mostly a policy change (include all pages, record exclusions) plus UI. The full 3.872M budget is already configured; the missing piece is making coverage an explicit, visible output.</li>
+<li><strong>Typed claims</strong> - the highest-leverage change to trust. It also unlocks contradiction detection (<code>contradictory</code> can finally be assigned) and entity/period validation.</li>
+<li><strong>Multi-pass orchestrator</strong> - the backbone for 6-8. Do it after 1 and 4 so each pass has a schema and a claim shape. Start with 3 passes (plan, read, synthesize) and add verify/repair when the first three are stable.</li>
+<li><strong>Contradiction ledger</strong> - the most distinctive demo after the claim ledger. Deterministic candidate generation can ship first; model adjudication second.</li>
+<li><strong>Promise-vs-outcome</strong> - the most &quot;only FinSight&quot; feature, and it reuses statements + metrics + validation. Needs careful taxonomy to avoid nonsense scores.</li>
+<li><strong>Peer comparison</strong> - high value, but depends on per-company passes and typed claims; schedule after 5.</li>
+<li><strong>Dedupe/delta</strong> - a real cost saver for exhaustive runs, but not visible in a demo. Do it when latency or budget hurts.</li>
+<li><strong>Reading-note cache + follow-ups</strong> - infrastructure. Valuable for repeat use; skip for a one-shot competition demo.</li>
+</ol>
+<p><strong>High-impact, not next:</strong> table/segment extraction (effort 5), quarterly 10-Q ingestion (effort 4), point-in-time replay (effort 2, could sneak in), student mode (effort 2, good for a persona demo later).</p>
+<h3 id="suggested-mvp-sequence">Suggested MVP sequence</h3>
+<ol>
+<li>Structured outputs + typed claims + repair loop (weeks 1-2). The trust layer.</li>
+<li>Exhaustive mode + coverage receipt (week 2). The long-context proof.</li>
+<li>Multi-pass with plan/read/synthesize (weeks 3-4). The depth.</li>
+<li>Verify pass + contradiction ledger (weeks 4-5). The differentiator.</li>
+<li>Promise-vs-outcome scorecard (week 5-6). The &quot;nobody else has this&quot; demo.</li>
+</ol>
+<h3 id="what-the-5-minute-demo-should-show">What the 5-minute demo should show</h3>
+<ol>
+<li>Ask a hard longitudinal question (&quot;How did NVIDIA&#x27;s stated strategy and its actual margins evolve, and where did management&#x27;s promises miss?&quot;).</li>
+<li>Show the plan and the coverage receipt - <em>all 15 filings, 0 pages excluded</em>.</li>
+<li>Show two passes running, then the claim ledger: green verified claims, one red unsupported claim with the exact page that failed to match.</li>
+<li>Show the repair pass correcting it.</li>
+<li>Open the contradiction graph: a 2019 promise vs a 2021 outcome, both cited.</li>
+<li>Click one number: XBRL fact -&gt; page -&gt; calculation record -&gt; the claim that used it.</li>
+<li>End on the exported memo with the methodology section (tokens, coverage, validation counts).</li>
+</ol>
+<p>That demo is impossible to copy with a chat wrapper, and it is exactly what the three assets enable.</p>
+<h3 id="anti-goals-for-the-mvp">Anti-goals for the MVP</h3>
+<ul>
+<li>Market prices, estimates, valuation multiples - different data business.</li>
+<li>Multi-tenant auth, billing, team permissions - not the competition.</li>
+<li>A general-purpose chat tab - dilutes the wedge.</li>
+<li>Fine-tuning - no need; context is the advantage.</li>
+<li>A dashboard clone - Koyfin already won.</li>
+</ul>
+<hr />
+<h2 id="appendix-evidence-anchors">Appendix: evidence anchors</h2>
+<ul>
+<li>FinanceBench (Islam et al., 2023): long-context GPT-4-Turbo 79% correct vs 50% with a single vector store; oracle evidence pages 85%; hallucinations persist across configurations. https://arxiv.org/abs/2311.11944</li>
+<li>Lazy Prices (Cohen, Malloy &amp; Nguyen, NBER w25084): 10-K language changes, especially risk factors, predict returns; up to 188 bps monthly alpha for changers vs non-changers. https://www.nber.org/papers/w25084</li>
+<li>Fin-RATE (2026): accuracy drops 18.60% on longitudinal and 14.35% on cross-entity SEC-filing tasks; comparison hallucinations and temporal/entity mismatches. https://dl.acm.org/doi/pdf/10.1145/3770855.3817528</li>
+<li>Hallucination Snowball (2026): deterministic gates at every handoff cut hallucination survival from 60.7% to 16.2%; an end-only check barely helped (58.4%). https://arxiv.org/html/2608.14588</li>
+<li>Management earnings forecast literature: forecasts are systematically optimistic; investors do not fully anticipate the bias (Hribar &amp; Yang 2016; review in JAR 2022). https://doi.org/10.1111/1911-3838.12294</li>
+<li>Long-context techniques: ParSer (parallel reading + lead reasoning, 2026), SLIDERS (structured state + reconciliation, 2026), SPD-RAG (sub-agent per document, 2026), DocChecker (cross-document contradiction graph, 2026), ETRACER (polarity-aware evidence grounding, 2026).</li>
+<li>SubQ API docs: structured outputs (<code>text.format</code>), file inputs (<code>file_id</code>), conversations (<code>previous_response_id</code>), function calling. https://docs.subq.ai</li>
+</ul>
+  </main>
+</div>
+</body>
+</html>

@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useCompany, withCompany } from "../company";
-import { btn, Chip, Empty, ErrorState, input, Loading, PageHeader, Section } from "../components/UI";
+import { btn, Chip, Empty, ErrorState, input, Listbox, Loading, PageHeader, Section } from "../components/UI";
 import type { DocumentRow, SearchHit } from "../types";
 
 function Snippet({ text }: { text: string }) {
@@ -172,13 +172,17 @@ export function Documents() {
       <Section title="Upload a PDF" aside="stored locally, pages preserved">
         <form onSubmit={upload} className="flex flex-wrap items-end gap-3">
           <div>
-            <label htmlFor="company" className="mb-1 block text-xs text-faint">Company</label>
-            <select id="company" value={String(uploadCompanyId)}
-              onChange={(e) => setUploadCompanyId(e.target.value === "new" ? "new" : Number(e.target.value))}
-              className="w-48 rounded-sm border border-line2 bg-panel px-2 py-1.5 text-xs text-ink">
-              {companies.map((row) => <option key={row.id} value={row.id}>{row.ticker} · {row.name}</option>)}
-              <option value="new">New company…</option>
-            </select>
+            <span className="mb-1 block text-xs text-faint">Company</span>
+            <Listbox
+              className="w-52"
+              ariaLabel="Company for the upload"
+              value={uploadCompanyId}
+              onChange={(value) => setUploadCompanyId(value === "new" ? "new" : Number(value))}
+              options={[
+                ...companies.map((row) => ({ value: row.id as string | number, label: `${row.ticker} · ${row.name}` })),
+                { value: "new", label: "New company…" },
+              ]}
+            />
           </div>
           {uploadCompanyId === "new" && (
             <>
