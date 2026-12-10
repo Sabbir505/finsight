@@ -1,64 +1,106 @@
 # FinSight
 
-Financial Intelligence Engine - long-context financial research over SEC filings, for any company, powered by SubQ Savant.
+**Long-context financial intelligence over SEC filings, with an evidence ledger you can audit.**
 
-FinSight is not a chatbot wrapped around PDFs. It ingests years of SEC filings, extracts structured financial data with page-level provenance, detects financial events, runs deterministic calculations in application code, and lets SubQ Savant reason across the whole assembled history - with every significant claim validated against the sources that were actually supplied. Any number of companies can be loaded side by side and compared.
+FinSight ingests years of SEC filings (and your own PDFs) for any number of companies, extracts structured financial data with page-level provenance, and lets SubQ Savant investigate across the whole corpus at once - while every significant claim is checked against the sources that were actually supplied. Unsupported claims are flagged, never hidden.
 
-## What it does
+Built for financial researchers, investors/analysts and students who need an answer they can put in front of someone else.
 
-- **Document intelligence** - 15 NVIDIA 10-K filings (FY2012-FY2026) from SEC EDGAR, stored with page-level text, section headings, deduplication by content hash, and original source URLs. Manual PDF uploads are supported too.
-- **Structured financial extraction** - ~300 annual metrics from SEC XBRL company facts (revenue, margins, cash flow, capex, balance sheet...), each attributed back to the 10-K page where the number appears.
-- **Event intelligence** - deterministic detection of revenue inflections, margin expansion/compression, capex and R&D surges, working-capital anomalies, debt changes, with explicit relationships that never assert causation.
-- **Long-context investigations** - questions spanning all years are answered by SubQ Savant over context assembled from every document, with a configurable token budget, accurate token accounting, and `[S#]` evidence ids.
-- **Evidence validation** - every claim's figures are matched against its cited sources; unsupported claims are flagged, not hidden.
-- **Deterministic calculations** - margins, free cash flow, CAGR etc. are computed by application code and stored in `calculation_records`; the model is never the authority for arithmetic.
-- **Research report export** - completed investigations export as PDF reports with findings, timeline, claim validation, evidence and methodology.
+## Why it exists
+
+A 10-K question rarely lives in one document. "Did management deliver on what they promised in 2018?" needs the 2018 statement *and* five later filings. "Where did margins compress and why?" needs statements, XBRL numbers and MD&A prose from a dozen years at once.
+
+Retrieval tools can only say "here are the top passages". FinSight says "here is what was read, what was excluded, and here is the receipt for every number".
+
+## Measured accuracy (honest numbers)
+
+Same 30 XBRL-derived questions, open-book (raw filing pages only), model `subq-savant-1.4`:
+
+```
+open-book accuracy (30 questions)
+20k   ██████████░░░░░░░░░░░░░░░░░░░░  33.3%  (95% CI 19-51%)
+100k  ██████████████████░░░░░░░░░░░░  60.0%  (95% CI 42-75%)
+400k  █████████████████████████░░░░░  83.3%  (95% CI 66-92%)
+```
+
+| Context budget | Within 1% | Exact match | Correct |
+| --- | --- | --- | --- |
+| 20k tokens | 33.3% | 26.7% | 10/30 |
+| 100k tokens | 60.0% | 53.3% | 18/30 |
+| 400k tokens | 83.3% | 70.0% | 25/30 |
+
+More context measurably improves results - but nothing is 100%. An earlier ~98% figure came from an *oracle* setup that put the exact figures in the prompt; it is an upper bound, not real accuracy, and is documented as such in the evaluation page. Deterministic checks (contradiction recall 5/5, management-outcome agreement 4/4) validate the data layer, not the model.
+
+For context (not a leaderboard - the benchmark sets differ): GPT-4-Turbo scores 79% on FinanceBench with full filings in context, 50% with RAG and 85% with oracle evidence pages; the best FinQA model scores ~61% against ~91% for human experts.
 
 ## Architecture
 
-```
-backend/            Python + FastAPI
-  app/
-    services/
-      edgar.py           SEC EDGAR acquisition (submissions, company facts, filings)
-      documents.py       HTML -> paginated PDF rendition, page storage, FTS search, uploads
-      extraction.py      XBRL -> structured metrics + page attribution
-      events.py          deterministic event detection + relationships
-      statements.py      management statement extraction from MD&A
-      context.py         long-context assembly (digests + ranked document pages, budgeted)
-      savant.py          SubQ API client (responses endpoint, retries, usage)
-      calculations.py    deterministic financial math (edge cases explicit)
-      evidence.py        claim/evidence validation
-      investigations.py  orchestration pipeline
-      reports.py         PDF report export
-    api/                 FastAPI routers (company, documents, financials, investigations)
-frontend/           React + TypeScript + Tailwind CSS + Apache ECharts (Vite)
-data/               SQLite database, filings, reports (not committed)
-benchmarks/         benchmark results
-scripts/            acquisition, data verification, benchmark runner
+```mermaid
+flowchart LR
+    A[SEC EDGAR<br/>10-K / 10-Q] --> B[Acquisition<br/>any ticker, any CIK]
+    U[Your PDFs] --> C
+    B --> C[Document ingestion<br/>normalized PDF, page text, sections, FTS5]
+    C --> D[Structured extraction<br/>XBRL metrics, segments, events, statements]
+    D --> E[(SQLite<br/>19 tables, WAL)]
+    E --> F[Context assembly<br/>exhaustive / hybrid / focused<br/>coverage receipt, cross-year dedupe]
+    F --> G[SubQ Savant<br/>4M-token context window]
+    G --> H[Schema-validated response<br/>typed claims]
+    H --> I[Deterministic validation<br/>XBRL, calculations, entity + period]
+    I --> J[Evidence ledger<br/>verified / unverifiable / unsupported / contradictory]
+    J --> K[Research report + PDF export]
+    E --> L[React workspace<br/>Overview · Compare · Accountability · Evaluation]
 ```
 
-Data flow (the core pipeline):
+### Investigation pipeline
 
+```mermaid
+sequenceDiagram
+    participant UI as Workspace
+    participant API as FastAPI
+    participant CTX as Context service
+    participant SV as SubQ Savant
+    participant VAL as Validator
+    UI->>API: POST /investigations {question, company_ids, budget}
+    API->>CTX: assemble sources within budget
+    CTX-->>API: sources [S1..Sn] + coverage receipt
+    API->>SV: P0 route + P1 plan (small schema)
+    API->>SV: P2 report over sources
+    SV-->>API: JSON report with typed claims
+    API->>VAL: match figures against cited [S#] sources and calculation records
+    VAL-->>API: verified / unverifiable / unsupported / contradictory
+    API->>SV: P5 repair only failed claims (optional)
+    API-->>UI: structured report + evidence ledger + context usage
 ```
-NVIDIA 10-Ks -> page-level ingestion -> XBRL structured metrics
-   -> events & management statements -> budgeted context assembly
-   -> SubQ Savant -> schema validation -> deterministic calculations
-   -> evidence validation -> structured report + evidence references
-```
 
-## SubQ Savant integration
+## Features
 
-- API: OpenAI-compatible `POST {SUBQ_BASE_URL}/responses` (`https://api.subq.ai/v1` by default), model `subq-savant-1.4`.
-- The key is read from `SUBQ_API_KEY` on the backend only; it is never sent to the browser.
-- The system prompt enforces the PRD's twelve rules (no invented figures, facts vs calculations vs inferences, no causation from correlation, never present expectations as results, ...).
-- Responses must be one JSON object matching the `ResearchResponse` schema; malformed responses are repaired once, then coerced with recorded warnings.
-- Token usage is taken from the API response (`usage.input_tokens` / `output_tokens`). If the API ever omits usage, the value is clearly marked `estimated`.
-- Context is assembled within a configurable budget (`FINSIGHT_CONTEXT_BUDGET`, default 400,000 tokens). What fits and what was excluded is stored per run and shown in the UI.
+- **Any company, any document** - load filings for any SEC ticker (the Add-company form does acquisition, ingestion and extraction automatically when a CIK is given), or upload your own PDFs into an existing or brand-new company.
+- **Multi-company investigations** - one question can span several companies in a single long-context request, with per-company passes and entity-safe attribution.
+- **Page-level provenance** - every metric, event and statement points back to a real page of a real filing.
+- **Deterministic calculations** - margins, free cash flow, CAGR and ratios are computed in application code, never by the model.
+- **Typed claim ledger** - each claim carries entity, period, metric, value, unit and supporting quote, and is validated against its cited sources.
+- **Contradiction engine** - metric restatements and statement-vs-outcome conflicts surfaced with page evidence.
+- **Management accountability** - forward-looking statements adjudicated against later results, with hit rate, optimism bias and yearly calibration.
+- **Risk-change radar + "what changed since the last filing"** - Item 1A diffs and metric deltas between consecutive filings.
+- **Quarterly filings** - 10-Q YTD figures transformed into discrete quarters with explicit `reported` / `calculated` basis labels.
+- **Point-in-time replay** - slice the corpus at any date ("what could an investor have known on date D?").
+- **Resumable multi-pass pipeline** - route, plan, report and repair passes checkpointed in SQLite; failures resume, never silently succeed.
+- **Evidence-backed PDF export** - every investigation exports as a research report with claims, validation status, sources and methodology.
 
-## Setup
+## Local workspace data
 
-Requirements: Python 3.12+, Node 20+.
+The demo workspace was populated from SEC EDGAR (`data/` is not committed):
+
+| Company | Annual reports | Coverage | Other documents | Metrics | Events |
+| --- | --- | --- | --- | --- | --- |
+| NVDA | 15 | FY2012-FY2026 | - | 329 | 55 |
+| AMD | 10 | FY2016-FY2025 | 12 10-Qs | 187 | 47 |
+| INTC | 10 | FY2016-FY2025 | - | 182 | 30 |
+| MSFT | 10 | FY2017-FY2026 | - | 190 | 23 |
+
+## Quickstart
+
+Requires Python 3.12+ and Node 20+.
 
 ```powershell
 # backend
@@ -66,62 +108,40 @@ cd backend
 pip install -r requirements.txt
 $env:SUBQ_API_KEY = "..."        # required for investigations
 python manage.py init-db
-python manage.py ingest         # needs data/filings/manifest.json
-python manage.py extract
-python manage.py events
-python manage.py statements
 python manage.py serve          # http://127.0.0.1:8000
 
-# frontend (dev)
+# frontend (dev mode)
 cd frontend
 npm install
-npm run dev                     # http://localhost:5173 (proxies /api)
+npm run dev                    # http://localhost:5173 (proxies /api)
 
 # frontend (production build served by FastAPI)
 npm run build
 ```
 
-To acquire the filings from scratch:
+Load a company's filings (or use the Add-company form in Settings):
 
 ```powershell
-# any ticker, any number of companies
 python scripts/acquire_sec.py --ticker NVDA --max-years 10
-python scripts/acquire_sec.py --ticker AMD --max-years 10
-
-# register companies that are not discovered from a manifest
-python backend/manage.py add-company --name "Advanced Micro Devices" --ticker AMD --cik 0000002488
-
 python backend/manage.py ingest
 python backend/manage.py extract
-python scripts/verify_data.py
+python backend/manage.py events
+python backend/manage.py statements
 ```
 
-The UI also accepts arbitrary PDF documents (Documents -> Upload) attached to an existing or brand-new company, so companies without SEC filings can be researched from their own documents.
-
-## Investigations
-
-CLI:
+Run an investigation:
 
 ```powershell
-python backend/manage.py investigate "Analyze NVIDIA's financial evolution across the 15-year period..."
+python backend/manage.py investigate --companies NVDA,AMD --budget 60000 "Compare their revenue growth."
 ```
 
-Or from the UI: Investigations -> ask a question -> the backend runs it asynchronously and the workspace shows status, context usage, evidence and calculations.
+## SubQ Savant integration
 
-Benchmarks (scenarios A-E from the PRD):
-
-```powershell
-python scripts/run_benchmarks.py --only A,B
-```
-
-## Testing
-
-```powershell
-cd backend
-python -m pytest -q
-```
-
-Covers deterministic calculations (zero divisors, negative values, missing data), HTML ingestion, PDF pagination, XBRL extraction (annual-only filtering, page attribution), context budgeting, evidence validation (unsupported/unverifiable classification), and API endpoints including upload deduplication and report export.
+- OpenAI-compatible `POST https://api.subq.ai/v1/responses`, model `subq-savant-1.4`.
+- Documented limits applied: **4M shared context window**, practical split **3,872,000 input / 128,000 output** tokens.
+- Native `json_schema` structured output with graceful fallback, function calling (`lookup_metric`, `calculate`) so arithmetic and lookups run in code, and `previous_response_id` reuse between passes.
+- The API key lives only on the backend (`SUBQ_API_KEY`); it is never sent to the browser.
+- The system prompt enforces: no invented figures or citations, facts vs calculations vs inferences, no causation from correlation, never present expectations as results, and never claim to have read documents that were not supplied.
 
 ## Configuration
 
@@ -130,13 +150,23 @@ Covers deterministic calculations (zero divisors, negative values, missing data)
 | `SUBQ_API_KEY` | SubQ API key (backend only) |
 | `SUBQ_MODEL` | model id, default `subq-savant-1.4` |
 | `SUBQ_BASE_URL` | API base URL |
-| `FINSIGHT_CONTEXT_BUDGET` | default context budget in tokens |
-| `FINSIGHT_DB_PATH` | SQLite location |
-| `FINSIGHT_DATA_DIR` | data directory |
-| `SEC_USER_AGENT` | contact string for SEC EDGAR |
+| `FINSIGHT_CONTEXT_BUDGET` | default context budget in tokens (3,872,000) |
+| `SUBQ_MAX_OUTPUT_TOKENS` | output cap per call (128,000) |
+| `FINSIGHT_DB_PATH` | SQLite database location |
+| `SEC_USER_AGENT` | contact string for SEC EDGAR requests |
+
+## Testing
+
+```powershell
+cd backend
+python -m pytest -q      # 93 tests
+```
+
+Covers deterministic calculations (zero divisors, negatives, missing data), HTML/PDF ingestion, XBRL extraction and page attribution, quarterly YTD transformation, context budgeting and coverage modes, evidence validation (typed claims, entity/period checks, contradiction status), management audit, risk diffs, contradiction candidates, API endpoints and report export. The frontend is checked with a Playwright smoke run across every page, and accuracy is measured with `scripts/evaluate_accuracy.py` (oracle and open-book modes, Wilson confidence intervals).
 
 ## Known limitations
 
-Known limitations: the SubQ API has been observed dropping very long requests (~1000 s), segment tables are only parsed where the filing layout is machine-readable, and the normalized PDF rendition is what page references point at for SEC HTML filings (the original SEC document is linked as the source URL).
-
-Context limits (from docs.subq.ai): SubQ Savant has a **4M-token shared context window** for input plus output; the documented practical split is **3,872,000 input / 128,000 output** tokens, and the docs recommend keeping `max_tokens` above 16,000. FinSight defaults to that full input budget (`FINSIGHT_CONTEXT_BUDGET=3872000`) and a 128,000 output cap (`SUBQ_MAX_OUTPUT_TOKENS`). Practical note: very long requests are slow and the API has been observed dropping connections on requests near ~1000 seconds, so smaller budgets (e.g. 60k-100k) are more reliable for interactive use; both are configurable per investigation.
+- The SubQ API has been observed dropping very long requests (~1000 s); very large contexts are slow and may need retries.
+- Segment tables are parsed only where the filing layout is machine-readable.
+- For SEC HTML filings, page references point at FinSight's normalized PDF rendition (the original SEC document is linked as the source URL).
+- Open-book accuracy is 33-83% depending on context budget - always verify important numbers against the cited page.
