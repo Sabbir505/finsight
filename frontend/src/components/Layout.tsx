@@ -61,7 +61,7 @@ export function Layout() {
               className={({ isActive }) =>
                 `mb-0.5 flex h-9 items-center gap-2.5 rounded-sm px-3 text-[13px] transition-colors ${
                   isActive
-                    ? "bg-panel2 text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                    ? "bg-panel2 font-medium text-ink"
                     : "text-muted hover:bg-panel2/60 hover:text-ink"
                 }`}>
               <Icon name={item.to} />

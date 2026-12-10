@@ -62,9 +62,9 @@ export function Overview() {
       <Section title="Margins" aside="computed by application code">
         <Chart height={240} ariaLabel="Gross, operating and net margin chart"
           option={marginOption(years, [
-            { name: "Gross margin", color: "#c8a45c", values: data.revenue_trend.map((p) => p.gross_margin) },
-            { name: "Operating margin", color: "#8fae9b", values: data.revenue_trend.map((p) => p.operating_margin) },
-            { name: "Net margin", color: "#8b9fb5", values: data.revenue_trend.map((p) => p.net_margin) },
+            { name: "Gross margin", color: "#a8863f", values: data.revenue_trend.map((p) => p.gross_margin) },
+            { name: "Operating margin", color: "#6d8f7b", values: data.revenue_trend.map((p) => p.operating_margin) },
+            { name: "Net margin", color: "#6b7f93", values: data.revenue_trend.map((p) => p.net_margin) },
           ])} />
       </Section>
 

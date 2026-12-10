@@ -23,7 +23,15 @@ SUBQ_MODEL = os.environ.get("SUBQ_MODEL", "subq-savant-1.4")
 SUBQ_API_KEY = os.environ.get("SUBQ_API_KEY", "")
 
 # Long-context budget (tokens) used by the context assembly service.
-CONTEXT_BUDGET_TOKENS = int(os.environ.get("FINSIGHT_CONTEXT_BUDGET", "400000"))
+# SubQ Savant: 4M shared context window (input + output). The documented
+# practical split is 3,872,000 input / 128,000 output
+# (docs.subq.ai - Chat Completions API / BYOK configuration).
+SAVANT_CONTEXT_WINDOW = 4_000_000
+SAVANT_MAX_INPUT_TOKENS = 3_872_000
+SAVANT_MAX_OUTPUT_TOKENS = int(os.environ.get("SUBQ_MAX_OUTPUT_TOKENS", "128000"))
+CONTEXT_BUDGET_TOKENS = int(
+    os.environ.get("FINSIGHT_CONTEXT_BUDGET", str(SAVANT_MAX_INPUT_TOKENS))
+)
 # How many tokens of context one page of PDF text roughly costs is estimated
 # at assembly time; the API-reported usage is always preferred when present.
 

@@ -1,11 +1,11 @@
 import type { EChartsOption } from "echarts";
 
-const AXIS = "#8b949d";
-const LINE = "#242a31";
-const BRASS = "#c8a45c";
-const UP = "#8fae9b";
-const DOWN = "#c08575";
-const INFO = "#8b9fb5";
+const AXIS = "#6f7680";
+const LINE = "#e6e6e1";
+const BRASS = "#a8863f";
+const UP = "#6d8f7b";
+const DOWN = "#a26a5b";
+const INFO = "#6b7f93";
 const FONT = "IBM Plex Sans, Segoe UI, system-ui, sans-serif";
 
 const base: EChartsOption = {
@@ -13,9 +13,9 @@ const base: EChartsOption = {
   textStyle: { fontFamily: FONT, color: AXIS, fontSize: 11 },
   grid: { left: 52, right: 18, top: 28, bottom: 28 },
   tooltip: {
-    backgroundColor: "#1a1e23",
+    backgroundColor: "#ffffff",
     borderColor: LINE,
-    textStyle: { color: "#e8eaed", fontSize: 12, fontFamily: FONT },
+    textStyle: { color: "#1c1e20", fontSize: 12, fontFamily: FONT },
     valueFormatter: (value) => (typeof value === "number" ? value.toLocaleString("en-US") : String(value)),
   },
   legend: {
@@ -59,7 +59,7 @@ export function revenueOption(years: number[], values: number[]): EChartsOption 
       symbolSize: 4,
       lineStyle: { color: BRASS, width: 2 },
       itemStyle: { color: BRASS },
-      areaStyle: { color: "rgba(200,164,92,0.07)" },
+      areaStyle: { color: "rgba(168,134,63,0.08)" },
       tooltip: { valueFormatter: (v) => `$${Number(v).toFixed(1)}B` },
     }],
     yAxis: { ...axis(years).yAxis, axisLabel: { color: AXIS, fontFamily: FONT, formatter: (v: number) => `$${v}B` } },
@@ -135,7 +135,7 @@ export function stackedSegmentOption(
   years: number[],
   series: { name: string; values: (number | null)[] }[],
 ): EChartsOption {
-  const palette = [BRASS, UP, INFO, DOWN, "#a8a06b", "#6f8b9e", "#b5a98f"];
+  const palette = [BRASS, UP, INFO, DOWN, "#8a8456", "#5f7a8a", "#a89a80"];
   return {
     ...base,
     ...axis(years),

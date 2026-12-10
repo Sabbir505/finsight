@@ -6,19 +6,19 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #0e1013;
-  --color-panel: #14171b;
-  --color-panel2: #1a1e23;
-  --color-line: #262c33;
-  --color-line2: #313841;
-  --color-ink: #e8eaed;
-  --color-muted: #98a1aa;
-  --color-faint: #6b747d;
-  --color-brass: #c8a45c;
-  --color-brass-dim: #7d6a3f;
-  --color-up: #8fae9b;
-  --color-down: #c08575;
-  --color-info: #8b9fb5;
+  --color-bg: #f7f7f4;
+  --color-panel: #fcfcfa;
+  --color-panel2: #ecece8;
+  --color-line: #e2e2dd;
+  --color-line2: #d2d2cc;
+  --color-ink: #1c1e20;
+  --color-muted: #5b626a;
+  --color-faint: #878d94;
+  --color-brass: #8a6d2f;
+  --color-brass-dim: #b39a63;
+  --color-up: #2e7d5b;
+  --color-down: #a9473c;
+  --color-info: #4a6b8a;
   --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
 }
@@ -33,7 +33,7 @@ body {
   font-size: 14px;
 }
 
-::selection { background: rgba(200, 164, 92, 0.3); }
+::selection { background: rgba(138, 109, 47, 0.22); }
 
 *:focus-visible {
   outline: 2px solid var(--color-brass);
@@ -41,7 +41,7 @@ body {
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #2b3138; border-radius: 5px; border: 2px solid #0e1013; }
+::-webkit-scrollbar-thumb { background: #cfcfc9; border-radius: 5px; border: 2px solid #f7f7f4; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 @keyframes page-in {

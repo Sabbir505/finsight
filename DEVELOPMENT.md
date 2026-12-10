@@ -16,7 +16,7 @@ Updated: 2026-12-10
 - [x] Investigation orchestration: async API runs, schema validation with coercion warnings, deterministic calculation records, claim-level evidence validation.
 - [x] Evidence validation: verified / unverifiable / unsupported classification with numeric matching against cited sources and calculation values.
 - [x] REST API: overview, financials, events, statements, documents (list/detail/pages/search/upload/file), investigations (create/list/detail), PDF report export.
-- [x] Frontend: Overview, Financial history, Events, Investigations workspace, Documents + viewer, Research reports, Settings - dark professional workspace.
+- [x] Frontend: Overview, Financial history, Events, Investigations workspace, Documents + viewer, Research reports, Settings - light professional workspace (IBM Plex Sans/Mono).
 - [x] Backend test suite: 41 tests passing (`python -m pytest -q`).
 - [x] First successful long-context investigation (real SubQ API, 100k budget): 90,926 input / 22,285 output tokens (API-measured), all 15 documents and 15 reporting periods supplied, 25 claims -> 19 verified, 6 unverifiable, 0 unsupported. PDF report exported (`data/reports/investigation_2.pdf`).
 - [x] Browser smoke test (Playwright): all 8 pages render with no console errors; document search and investigation detail verified.
@@ -37,7 +37,7 @@ Updated: 2026-12-10
 - Investigation failures observed and their causes (all recorded, never hidden): (1) output truncation - fixed by an explicit 32k output cap plus an incomplete-response check that rejects truncated JSON; (2) transport drops - the SubQ connection has been observed dropping at ~340s (twice in a row on the flagship question) and at ~1027s for very large requests. Client-side handling: fast failures are retried, attempts longer than 900s fail fast with an actionable message, and every failure is persisted with its reason. These are server-side/network conditions; the app surfaces them instead of pretending. Benchmarks A-E all completed successfully on retry, and investigation #2 completed at a 100k budget.
 
 - Page references for SEC HTML filings point at FinSight's normalized PDF rendition (stable pagination of the exact filing text); the original SEC document is linked as `source_url`. Page numbers do not correspond to a paper original because SEC HTML filings have none.
-- The SubQ API does not publish context length metadata (`GET /models` returns ids only), so the budget is configurable and API-side limits are surfaced as recorded errors if exceeded. Observed: requests surviving ~970s completed, while requests near ~1030s were disconnected by the server - likely a ~1000s request timeout, so very large contexts may only be practical when the response is fast.
+- The SubQ API does not publish context length metadata in `GET /models`, but the official docs state a 4M shared context window with a 3,872,000 input / 128,000 output practical split; FinSight now defaults to those documented limits. Observed: requests surviving ~970s completed, while requests near ~1030s were disconnected by the server - likely a ~1000s request timeout, so very large contexts may only be practical when the response is fast.
 - Event relationships are deterministic heuristics; causation is never asserted (low-confidence "possible_cause" only).
 - Frontend bundle includes the full ECharts import (~470 kB gzipped); acceptable for a local workspace, code splitting is a later optimisation.
 

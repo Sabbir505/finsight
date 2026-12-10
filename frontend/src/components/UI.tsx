@@ -115,8 +115,8 @@ export function PageHeader({ title, sub }: { title: string; sub?: ReactNode }) {
 }
 
 export const btn =
-  "inline-flex items-center justify-center rounded-sm border border-line2 bg-panel2 px-3 py-1.5 text-[13px] text-ink transition-colors hover:border-brass/60 hover:text-brass disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center rounded-sm border border-line2 bg-panel px-3 py-1.5 text-[13px] text-ink transition-colors hover:border-brass/60 hover:text-brass disabled:cursor-not-allowed disabled:opacity-50";
 export const btnPrimary =
-  "inline-flex items-center justify-center rounded-sm bg-brass px-3.5 py-1.5 text-[13px] font-medium text-[#11140f] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center rounded-sm bg-ink px-3.5 py-1.5 text-[13px] font-medium text-bg transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50";
 export const input =
   "w-full rounded-sm border border-line2 bg-panel px-3 py-2 text-[13px] text-ink placeholder:text-faint focus:border-brass/60 focus:outline-none";
