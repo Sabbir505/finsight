@@ -52,6 +52,124 @@ def _expected_period(sentence: str, fiscal_year: int | None) -> str | None:
     return None
 
 
+# --- accountability layer -------------------------------------------------
+# A second, finer taxonomy than the extraction categories above. Statements
+# are classified by topic and horizon so they can be linked to the metrics
+# that would prove or disprove them.
+
+STATEMENT_CATEGORIES = (
+    "revenue_demand", "margin", "capex", "competition", "liquidity",
+    "strategy", "risk", "other",
+)
+STATEMENT_HORIZONS = ("next_year", "medium_term", "open_ended")
+
+# Ordered: the first matching rule wins, so specific topics come before the
+# broad risk/strategy vocabulary.
+CATEGORY_RULES: tuple[tuple[str, re.Pattern], ...] = (
+    ("liquidity", re.compile(
+        r"\bliquidity\b|cash flow|cash and equivalents|balance sheet|credit facility|"
+        r"\bdebt\b|dividend|repurchas|buyback|capital return", re.I)),
+    ("capex", re.compile(
+        r"\bcapex\b|capital expenditure|capital spending|property and equipment|"
+        r"\bfab(?:rication)?\b|construction|infrastructure|manufacturing capacity|"
+        r"capacity expansion", re.I)),
+    ("margin", re.compile(
+        r"\bmargin|gross profit|operating income|profitab|cost structure|pricing|"
+        r"average selling price|\basp\b|operating expense", re.I)),
+    ("competition", re.compile(r"\bcompet|market share|\brival|competitive", re.I)),
+    ("revenue_demand", re.compile(
+        r"\brevenue|\bdemand\b|\bsales\b|bookings|backlog|\border\b|\bcustomer|"
+        r"shipment|unit volume|data center|gaming", re.I)),
+    ("risk", re.compile(
+        r"\brisk|uncertain|\bmay\b|\bcould\b|regulat|litigation|supply chain|"
+        r"tariff|volatil|headwind", re.I)),
+    ("strategy", re.compile(
+        r"strateg|\bintend|\bplan\b|focus|acquisition|acquire|partnership|roadmap|"
+        r"\binvest", re.I)),
+)
+
+MEDIUM_HORIZON_RE = re.compile(
+    r"three[- ]to[- ]five years|3[- ](?:to|-)5 years|three[- ]year|five[- ]year|"
+    r"medium[- ]term|multi[- ]year|over the next (?:few|several) years|several years", re.I)
+NEXT_YEAR_HORIZON_RE = re.compile(
+    r"next (?:fiscal )?year|next twelve months|near[- ]term|coming year|"
+    r"(?:in|during) (?:fiscal )?20\d\d|fiscal 20\d\d|fy\s?20\d\d", re.I)
+
+# Which stored metric can test a statement of each category.
+CATEGORY_METRICS = {
+    "revenue_demand": ["revenue"],
+    "margin": ["gross_profit", "operating_income"],
+    "capex": ["capex"],
+    "liquidity": ["operating_cash_flow", "cash_and_equivalents"],
+}
+
+
+def classify_statement(text: str) -> tuple[str, str]:
+    """Return ``(category, horizon)`` for one statement sentence.
+
+    Categories follow the research taxonomy (revenue/demand, margin, capex,
+    competition, liquidity, strategy, risk, other); horizons are next year,
+    medium term (3-5 years) or open ended.
+    """
+    lowered = text or ""
+    category = "other"
+    for name, pattern in CATEGORY_RULES:
+        if pattern.search(lowered):
+            category = name
+            break
+    if MEDIUM_HORIZON_RE.search(lowered):
+        horizon = "medium_term"
+    elif NEXT_YEAR_HORIZON_RE.search(lowered):
+        horizon = "next_year"
+    else:
+        horizon = "open_ended"
+    return category, horizon
+
+
+def expected_year(expected_period: str | None, fiscal_year: int | None) -> int | None:
+    """Fiscal year a statement is expected to show up in.
+
+    ``FYxxxx`` in the period wins; otherwise the year after the filing.
+    """
+    if expected_period:
+        match = re.search(r"(20\d\d)", expected_period)
+        if match:
+            return int(match.group(1))
+    if fiscal_year is not None:
+        return int(fiscal_year) + 1
+    return None
+
+
+def link_statement_metrics(conn: sqlite3.Connection, company_id: int) -> list[dict]:
+    """Map statements to the metrics that could test them (no schema change).
+
+    Returns ``[{statement_id, metric_names, expected_year}]`` for statements
+    whose category has metric evidence; strategy/risk/competition statements
+    are intentionally left unlinked.
+    """
+    rows = conn.execute(
+        "SELECT s.id, s.statement_text, s.statement_category, s.expected_period, "
+        "s.document_id, d.fiscal_year FROM management_statements s "
+        "JOIN documents d ON d.id = s.document_id WHERE s.company_id = ? "
+        "ORDER BY d.fiscal_year, s.source_page, s.id",
+        (company_id,),
+    ).fetchall()
+    links: list[dict] = []
+    for row in rows:
+        category, _horizon = classify_statement(row["statement_text"])
+        metric_names = CATEGORY_METRICS.get(category)
+        if not metric_names:
+            continue
+        period = row["expected_period"] or _expected_period(row["statement_text"],
+                                                            row["fiscal_year"])
+        links.append({
+            "statement_id": row["id"],
+            "metric_names": metric_names,
+            "expected_year": expected_year(period, row["fiscal_year"]),
+        })
+    return links
+
+
 def extract_management_statements(conn: sqlite3.Connection, company_id: int) -> dict:
     docs = conn.execute(
         "SELECT id, fiscal_year, publication_date FROM documents "

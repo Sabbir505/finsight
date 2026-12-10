@@ -8,7 +8,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 
 from ..db import row_to_dict
-from ..services import calculations, contradictions
+from ..services import audit, calculations, contradictions, risk_diff
 from .deps import get_company, get_conn
 
 router = APIRouter(prefix="/api", tags=["financials"])
@@ -135,3 +135,64 @@ def contradiction_candidates(conn: sqlite3.Connection = Depends(get_conn),
                              company: sqlite3.Row = Depends(get_company)) -> list[dict]:
     """Deterministic contradiction candidates (no LLM) for one company."""
     return contradictions.generate_candidates(conn, company_id=company["id"])
+
+
+@router.get("/management-scorecard")
+def management_scorecard(conn: sqlite3.Connection = Depends(get_conn),
+                         company: sqlite3.Row = Depends(get_company)) -> dict:
+    """Promise-vs-outcome scorecard, by category and by fiscal year."""
+    return audit.scorecard(conn, company["id"])
+
+
+@router.get("/risk-changes")
+def risk_factor_changes(conn: sqlite3.Connection = Depends(get_conn),
+                        company: sqlite3.Row = Depends(get_company)) -> list[dict]:
+    """Item 1A sentences added or removed between consecutive 10-Ks."""
+    return risk_diff.risk_changes(conn, company["id"])
+
+
+@router.get("/what-changed")
+def what_changed(conn: sqlite3.Connection = Depends(get_conn),
+                 company: sqlite3.Row = Depends(get_company)) -> dict:
+    """Risk-factor and metric changes between the two most recent 10-Ks."""
+    documents = conn.execute(
+        "SELECT id, title, document_type, fiscal_year, publication_date FROM documents "
+        "WHERE company_id = ? AND document_type = '10-K' "
+        "ORDER BY fiscal_year DESC, id DESC LIMIT 2", (company["id"],)).fetchall()
+    latest = documents[0] if documents else None
+    previous = documents[1] if len(documents) > 1 else None
+    result = {
+        "latest_document": row_to_dict(latest) if latest else None,
+        "previous_document": row_to_dict(previous) if previous else None,
+        "risk": {"added": [], "removed": []},
+        "metrics": [],
+    }
+    if latest is None or previous is None:
+        return result
+    diff = risk_diff.diff_documents(conn, previous["id"], latest["id"])
+    result["risk"] = {"added": diff["added"], "removed": diff["removed"]}
+
+    latest_year, previous_year = latest["fiscal_year"], previous["fiscal_year"]
+    if latest_year is None or previous_year is None:
+        return result
+    values: dict[str, dict[int, float]] = {}
+    for row in conn.execute(
+            "SELECT metric_name, fiscal_year, value FROM financial_metrics "
+            "WHERE company_id = ? AND fiscal_period = 'FY' AND fiscal_year IN (?, ?) "
+            "ORDER BY metric_name, fiscal_year, id",
+            (company["id"], previous_year, latest_year)):
+        values.setdefault(row["metric_name"], {}).setdefault(row["fiscal_year"], row["value"])
+    for name in sorted(values):
+        series = values[name]
+        if latest_year not in series:
+            continue
+        latest_value = series[latest_year]
+        previous_value = series.get(previous_year)
+        change_pct = None
+        if previous_value not in (None, 0):
+            change_pct = round((latest_value - previous_value) / abs(previous_value) * 100, 2)
+        result["metrics"].append({
+            "metric": name, "latest_year": latest_year, "latest_value": latest_value,
+            "previous_value": previous_value, "change_pct": change_pct,
+        })
+    return result

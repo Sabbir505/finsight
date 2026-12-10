@@ -29,7 +29,7 @@ Updated: 2026-12-10
 - [x] Native `json_schema` structured output with graceful fallback; resumable multi-pass skeleton (route -> plan -> report) checkpointed in SQLite.
 - [x] Contradiction candidate engine (metric restatements, statement-vs-outcome) at `GET /api/contradictions`.
 - [x] Claim-ledger UI, coverage receipt panel, contradictions section, peer divergence view.
-- [x] Accuracy harness (`scripts/evaluate_accuracy.py`): deterministic 50/50 (100%), live numeric QA 10/10 (100%) with subq-savant-1.4 - see `docs/ACCURACY.md`.
+- [x] Accuracy harness (`scripts/evaluate_accuracy.py`): deterministic 50/50 (consistency), full live run 49/50 = 98.0% with subq-savant-1.4 (numeric QA 96.7%, longitudinal 100%, cross-company 100%) - see `docs/ACCURACY.md`.
 
 ## In progress / next
 

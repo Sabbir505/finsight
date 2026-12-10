@@ -19,14 +19,22 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 @router.get("")
 def list_documents(conn: sqlite3.Connection = Depends(get_conn),
                    company: sqlite3.Row = Depends(get_company),
-                   all_companies: bool = False) -> list[dict]:
+                   all_companies: bool = False,
+                   before: str | None = None) -> list[dict]:
     sql = ("SELECT id, company_id, title, document_type, fiscal_year, fiscal_period, publication_date, "
            "source_url, page_count, accession_number, amendment, extraction_status, created_at "
            "FROM documents")
+    clauses: list[str] = []
     params: list = []
     if not all_companies:
-        sql += " WHERE company_id = ?"
+        clauses.append("company_id = ?")
         params.append(company["id"])
+    if before:
+        # ISO dates sort lexicographically: point-in-time replay of the corpus.
+        clauses.append("publication_date IS NOT NULL AND publication_date <= ?")
+        params.append(before)
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
     sql += " ORDER BY fiscal_year DESC, id DESC"
     rows = conn.execute(sql, params).fetchall()
     return [row_to_dict(r) for r in rows]
