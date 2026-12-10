@@ -10,6 +10,16 @@ Categories
     Question/answer items: point lookups, CAGR / operating-margin
     calculations, and entity-swap traps. Graded by FinSight's deterministic
     layer (default) or by SubQ Savant in live mode.
+``scale_trap``
+    Point lookups whose figure is presented in the filing in millions while
+    the question asks for US dollars. Only built when the matching 10-K
+    actually contains both the value in millions and an "in millions" table
+    header; otherwise the category reports ``n/a (no data)``.
+``period_trap``
+    Point lookups asked for a fiscal year whose label differs from the
+    calendar year it mostly covers (e.g. NVIDIA's fiscal year 2024 ended in
+    January 2024). Only built when the 10-K itself states the fiscal year end
+    date and that date's year equals the stored fiscal year label.
 ``contradiction``
     Injects five seeded metric restatements (same company/metric/year,
     value +30%) into a throwaway copy of the database, runs
@@ -27,21 +37,34 @@ Modes
     deterministic layer (``backend/app/services/calculations.py``) and checks
     it against the stored golden value. Reports coverage and internal
     consistency.
-``--live --limit N``
-    Sends each question to SubQ Savant (``subq-savant-1.4``) together with a
-    metric digest of the relevant companies and grades a numeric answer as
-    correct when it is within 1% of the golden value. Requires
-    ``SUBQ_API_KEY``; the two check categories are still evaluated
-    deterministically because they never call the model.
+``--live --mode digest``
+    ORACLE UPPER BOUND. Sends each question to SubQ Savant together with a
+    clean metric digest of the relevant companies. The digest contains the
+    golden figures, so this measures copying and arithmetic over a supplied
+    table, not filing research. It is kept only as an upper bound.
+``--live --mode open-book`` (default live mode)
+    The honest mode. Assembles raw document pages with
+    ``backend/app/services/context.py`` (budget 20,000 tokens), drops every
+    non-page source (metric / event / statement digests), and sends only the
+    pages plus the question. The prompt is checked in code to contain no
+    digest content.
+
+Every live question is graded by a numeric normalizer that handles ``$``,
+thousands separators, parentheses negatives, ``million``/``billion``/
+``thousand`` multipliers and ``%``. Each answer is graded ``exact``
+(relative 1e-6), ``within_1pct`` or ``wrong``; both exact and within-1%
+accuracy are reported, each with a Wilson 95% confidence interval and the
+sample size.
 
 The report section for each mode is merged into ``docs/ACCURACY.md`` between
-HTML markers, so a deterministic run and a live run can both be kept in the
+HTML markers, so a deterministic run and both live modes can be kept in the
 same document.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import sqlite3
 import sys
@@ -55,10 +78,25 @@ sys.path.insert(0, str(ROOT / "backend"))
 from app import config  # noqa: E402
 from app.services import audit as audit_service  # noqa: E402
 from app.services import calculations, contradictions  # noqa: E402
+from app.services import context as context_service  # noqa: E402
 from app.services import statements as statement_service  # noqa: E402
 
+# ---------------------------------------------------------------------------
+# Numeric parsing / grading
+#
+# Filings and models mix formats: "$1,234", "(33)" for a negative, "1.2
+# billion", "19.5%". A single regex captures the sign (leading minus or
+# parentheses), the optional dollar sign, the digits and the unit suffix; the
+# grader then compares the normalized value to the golden answer.
+
 NUMBER_RE = re.compile(
-    r"(-?\d[\d,]*(?:\.\d+)?)\s*(%|percent|billion|million|thousand|bn|mn|b|m|k)?",
+    r"(?P<sign>[-\u2212])?\s*"
+    r"(?P<open>\()?\s*"
+    r"(?P<dollar>\$)?\s*"
+    r"(?P<inner_sign>[-\u2212])?\s*"
+    r"(?P<number>\d[\d,]*(?:\.\d+)?)"
+    r"(?P<close>\))?"
+    r"\s*(?P<unit>%|percent|billion|million|thousand|bn|mn|[bmk](?![a-zA-Z]))?",
     re.IGNORECASE,
 )
 SCALE = {
@@ -66,14 +104,28 @@ SCALE = {
     "million": 1e6, "mn": 1e6, "m": 1e6,
     "thousand": 1e3, "k": 1e3,
 }
-QA_CATEGORIES = ("numeric_qa", "longitudinal", "cross_company")
+PERCENT_UNITS = ("%", "percent")
+EXACT_TOLERANCE = 1e-6
+WITHIN_TOLERANCE = 0.01
+GRADE_RANK = {"wrong": 0, "within_1pct": 1, "exact": 2}
+GRADE_LABEL = {"wrong": "wrong", "within_1pct": "within 1%", "exact": "exact"}
+
+QA_CATEGORIES = ("numeric_qa", "longitudinal", "cross_company", "scale_trap", "period_trap")
 CHECK_CATEGORIES = ("contradiction", "management_audit")
 CATEGORIES = QA_CATEGORIES + CHECK_CATEGORIES
+LIVE_MODES = ("digest", "open-book")
+OPEN_BOOK_BUDGET = 20_000
 
 SEED_FACTOR = 1.30  # injected restatement = stored value * (1 + 30%)
 SEED_COUNT = 5
 _SEED_METRICS = ("revenue", "net_income", "operating_income")
 _ROW_PAIR_RE = re.compile(r"rows (\d+) and (\d+)")
+
+MONTHS = {
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
+    "july": 7, "august": 8, "september": 9, "october": 10, "november": 11,
+    "december": 12,
+}
 
 
 @dataclass
@@ -89,6 +141,89 @@ class Question:
     years: tuple[int, ...] = ()
     swap_company_id: int | None = None
     swap_answer: float | None = None
+
+
+@dataclass
+class ParsedNumber:
+    value: float
+    is_percent: bool = False
+
+
+def parse_numbers(text: str) -> list[ParsedNumber]:
+    """Every number in ``text``, normalized to a plain value."""
+    numbers: list[ParsedNumber] = []
+    for match in NUMBER_RE.finditer(text or ""):
+        raw = match.group("number").replace(",", "")
+        try:
+            value = float(raw)
+        except ValueError:
+            continue
+        negative = bool(match.group("sign") or match.group("inner_sign") or match.group("open"))
+        if negative:
+            value = -value
+        unit = (match.group("unit") or "").lower()
+        if unit in SCALE:
+            value *= SCALE[unit]
+        numbers.append(ParsedNumber(value, is_percent=unit in PERCENT_UNITS))
+    return numbers
+
+
+def _relative_match(value: float, golden: float, tolerance: float) -> bool:
+    return abs(value - golden) <= max(abs(golden) * tolerance, 1e-9)
+
+
+def grade_value(value: float | None, question: Question) -> str:
+    if value is None:
+        return "wrong"
+    if _relative_match(value, question.answer, EXACT_TOLERANCE):
+        return "exact"
+    if _relative_match(value, question.answer, WITHIN_TOLERANCE):
+        return "within_1pct"
+    return "wrong"
+
+
+def grade_answer(text: str, question: Question) -> str:
+    """Best grade over every number in a free-text model answer."""
+    best = "wrong"
+    for number in parse_numbers(text):
+        candidates = [number.value]
+        if question.unit == "percent" and not number.is_percent:
+            # percentages may come back as fractions ("0.195" for 19.5%)
+            candidates.append(number.value * 100)
+        for value in candidates:
+            grade = grade_value(value, question)
+            if GRADE_RANK[grade] > GRADE_RANK[best]:
+                best = grade
+            if best == "exact":
+                return best
+    return best
+
+
+# ---------------------------------------------------------------------------
+# Statistics
+
+
+def wilson_interval(successes: int, n: int, z: float = 1.959963984540054) -> tuple[float, float] | None:
+    """Wilson score 95% interval; None when there is no sample."""
+    if n <= 0:
+        return None
+    p = successes / n
+    denominator = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denominator
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denominator
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def _accuracy(correct: int, questions: int) -> str:
+    return f"{correct / questions * 100:.1f}%" if questions else "n/a"
+
+
+def _accuracy_with_ci(correct: int, questions: int) -> str:
+    interval = wilson_interval(correct, questions)
+    if interval is None:
+        return "n/a"
+    low, high = interval
+    return f"{correct / questions * 100:.1f}% ({low * 100:.1f}-{high * 100:.1f})"
 
 
 # ---------------------------------------------------------------------------
@@ -118,6 +253,10 @@ def annual_series(conn: sqlite3.Connection, company_id: int, metric: str) -> lis
     for row in rows:
         series.setdefault(row["fiscal_year"], float(row["value"]))
     return sorted(series.items())
+
+
+def _question_key(question: Question) -> tuple[int, str, int | None]:
+    return (question.company_id, question.metric, question.fiscal_year)
 
 
 def build_numeric_qa(conn: sqlite3.Connection, limit: int = 30) -> list[Question]:
@@ -243,8 +382,157 @@ def build_cross_company(conn: sqlite3.Connection, traps: int = 5) -> list[Questi
     return questions
 
 
+def _document_for_year(conn: sqlite3.Connection, company_id: int,
+                       fiscal_year: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT id FROM documents WHERE company_id = ? AND fiscal_year = ? "
+        "AND document_type = '10-K' ORDER BY id LIMIT 1",
+        (company_id, fiscal_year),
+    ).fetchone()
+
+
+def _presented_in_millions(conn: sqlite3.Connection, company_id: int,
+                          fiscal_year: int, value: float) -> bool:
+    """True when the matching 10-K shows this exact figure in a millions table."""
+    if value <= 0 or value % 1e6 != 0:
+        return False
+    document = _document_for_year(conn, company_id, fiscal_year)
+    if document is None:
+        return False
+    millions = f"{value / 1e6:,.0f}"
+    shown = conn.execute(
+        "SELECT 1 FROM document_pages WHERE document_id = ? AND extracted_text LIKE ? LIMIT 1",
+        (document["id"], f"%{millions}%"),
+    ).fetchone()
+    if shown is None:
+        return False
+    scaled_table = conn.execute(
+        "SELECT 1 FROM document_pages WHERE document_id = ? "
+        "AND lower(extracted_text) LIKE '%in millions%' LIMIT 1",
+        (document["id"],),
+    ).fetchone()
+    return scaled_table is not None
+
+
+def build_scale_traps(conn: sqlite3.Connection, used: set[tuple],
+                      limit: int = 5) -> list[Question]:
+    """Values the filing presents in millions, asked for in dollars."""
+    pools = []
+    for company in list_companies(conn):
+        for metric in ("revenue", "operating_income", "net_income"):
+            series = annual_series(conn, company["id"], metric)
+            if series:
+                pools.append({"company": company, "metric": metric,
+                              "series": list(reversed(series)), "position": 0})
+    questions: list[Question] = []
+    while len(questions) < limit:
+        progressed = False
+        for pool in pools:
+            if len(questions) >= limit:
+                break
+            while pool["position"] < len(pool["series"]):
+                year, value = pool["series"][pool["position"]]
+                pool["position"] += 1
+                key = (pool["company"]["id"], pool["metric"], year)
+                if key in used:
+                    continue
+                if not _presented_in_millions(conn, pool["company"]["id"], year, value):
+                    continue
+                label = pool["metric"].replace("_", " ")
+                questions.append(Question(
+                    category="scale_trap",
+                    question=(f"What was {pool['company']['name']}'s {label} in fiscal "
+                              f"year {year} (in US dollars)?"),
+                    answer=value,
+                    company_id=pool["company"]["id"],
+                    company_name=pool["company"]["name"],
+                    metric=pool["metric"],
+                    fiscal_year=year,
+                ))
+                used.add(key)
+                progressed = True
+                break
+        if not progressed:
+            break
+    return questions
+
+
+def _fiscal_year_end(conn: sqlite3.Connection,
+                     document_id: int) -> tuple[str, int, int] | None:
+    """(month name, end year, month number) stated by the filing itself."""
+    rows = conn.execute(
+        "SELECT extracted_text FROM document_pages WHERE document_id = ? "
+        "AND extracted_text LIKE '%fiscal year ended%'",
+        (document_id,),
+    )
+    for row in rows:
+        match = re.search(
+            r"[Ff]iscal (?:year )?ended\s+([A-Z][a-z]+)\s+(\d{1,2}),?\s+(\d{4})",
+            row["extracted_text"],
+        )
+        if match and match.group(1).lower() in MONTHS:
+            return match.group(1), int(match.group(3)), MONTHS[match.group(1).lower()]
+    return None
+
+
+def build_period_traps(conn: sqlite3.Connection, limit: int = 5) -> list[Question]:
+    """Revenue questions for fiscal years that do not match the calendar year."""
+    candidates: list[tuple[sqlite3.Row, int, str, float, int]] = []
+    for company in list_companies(conn):
+        series = dict(annual_series(conn, company["id"], "revenue"))
+        documents = conn.execute(
+            "SELECT id, fiscal_year FROM documents WHERE company_id = ? "
+            "AND document_type = '10-K' ORDER BY fiscal_year",
+            (company["id"],),
+        ).fetchall()
+        for document in documents:
+            year = document["fiscal_year"]
+            if year not in series:
+                continue
+            end = _fiscal_year_end(conn, document["id"])
+            if end is None:
+                continue
+            month_name, end_year, month_number = end
+            # Only a fiscal year that ends outside December and whose stated
+            # end year equals the stored label is a clean period trap: the
+            # label and the calendar year then disagree.
+            if month_number == 12 or end_year != year:
+                continue
+            candidates.append((company, year, month_name, series[year], month_number))
+    candidates.sort(key=lambda item: (item[0]["id"], item[1]))
+    if not candidates:
+        return []
+    count = min(limit, len(candidates))
+    if count == 1:
+        chosen = [candidates[-1]]
+    else:
+        chosen = [candidates[round(index * (len(candidates) - 1) / (count - 1))]
+                  for index in range(count)]
+    seen: set[tuple[int, int]] = set()
+    questions: list[Question] = []
+    for company, year, month_name, value, _month in reversed(chosen):
+        if (company["id"], year) in seen:
+            continue
+        seen.add((company["id"], year))
+        questions.append(Question(
+            category="period_trap",
+            question=(f"{company['name']}'s fiscal year {year} ended in {month_name} "
+                      f"{year}. What was its revenue in fiscal year {year}, in US dollars?"),
+            answer=value,
+            company_id=company["id"],
+            company_name=company["name"],
+            metric="revenue",
+            fiscal_year=year,
+        ))
+    return questions[:limit]
+
+
 def build_golden_set(conn: sqlite3.Connection) -> list[Question]:
-    return build_numeric_qa(conn) + build_longitudinal(conn) + build_cross_company(conn)
+    questions = build_numeric_qa(conn) + build_longitudinal(conn) + build_cross_company(conn)
+    used = {_question_key(question) for question in questions}
+    questions += build_scale_traps(conn, used)
+    questions += build_period_traps(conn)
+    return questions
 
 
 # ---------------------------------------------------------------------------
@@ -252,8 +540,9 @@ def build_golden_set(conn: sqlite3.Connection) -> list[Question]:
 
 
 def _empty_check(**extra) -> dict:
-    return {"questions": 0, "correct": 0, "covered": 0, "attribution_errors": 0,
-            "graded_by": "deterministic", "recall": "n/a (no data)", **extra}
+    return {"questions": 0, "correct": 0, "exact": 0, "covered": 0,
+            "attribution_errors": 0, "graded_by": "deterministic",
+            "recall": "n/a (no data)", **extra}
 
 
 def _seed_targets(conn: sqlite3.Connection, company_id: int, count: int) -> list[sqlite3.Row]:
@@ -337,6 +626,7 @@ def evaluate_contradiction(conn: sqlite3.Connection, seeds: int = SEED_COUNT) ->
     return {
         "questions": len(pairs),
         "correct": hits,
+        "exact": hits,
         "covered": len(pairs),
         "attribution_errors": 0,
         "graded_by": "deterministic",
@@ -375,6 +665,7 @@ def evaluate_management_audit(conn: sqlite3.Connection, limit: int = 10) -> dict
     return {
         "questions": len(rows),
         "correct": agreements,
+        "exact": agreements,
         "covered": len(rows),
         "attribution_errors": 0,
         "graded_by": "deterministic",
@@ -390,20 +681,12 @@ def evaluate_management_audit(conn: sqlite3.Connection, limit: int = 10) -> dict
 def attach_check(summary: dict, name: str, stats: dict) -> None:
     summary["categories"][name] = stats
     if summary["mode"] == "deterministic":
-        for key in ("questions", "correct", "covered", "attribution_errors"):
+        for key in ("questions", "correct", "exact", "covered", "attribution_errors"):
             summary["total"][key] += stats[key]
 
 
 # ---------------------------------------------------------------------------
-# Grading
-
-
-def _close(a: float, b: float) -> bool:
-    return abs(a - b) <= max(1e-9, abs(b) * 1e-9)
-
-
-def _within_one_percent(value: float, golden: float) -> bool:
-    return abs(value - golden) <= max(abs(golden) * 0.01, 1e-9)
+# Deterministic evaluation
 
 
 def _unique_metric(conn: sqlite3.Connection, company_id: int, metric: str,
@@ -438,50 +721,32 @@ def rederive(conn: sqlite3.Connection, question: Question) -> float | None:
     return _unique_metric(conn, question.company_id, question.metric, question.fiscal_year)
 
 
-def evaluate_deterministic(conn: sqlite3.Connection, questions: list[Question]) -> dict:
+def evaluate_deterministic(conn: sqlite3.Connection, questions: list[Question],
+                           categories: set[str] | None = None) -> dict:
     rows = []
     for question in questions:
         derived = rederive(conn, question)
         covered = derived is not None
-        correct = covered and _close(derived, question.answer)
+        grade = grade_value(derived, question)
         attribution_error = (
             question.swap_company_id is not None
             and question.swap_answer is not None
             and covered
-            and _close(derived, question.swap_answer)
-            and not _close(question.swap_answer, question.answer)
+            and _relative_match(derived, question.swap_answer, EXACT_TOLERANCE)
+            and not _relative_match(question.swap_answer, question.answer, EXACT_TOLERANCE)
         )
-        rows.append({"question": question, "covered": covered, "correct": correct,
+        rows.append({"question": question, "covered": covered, "grade": grade,
                      "attribution_error": attribution_error, "derived": derived})
     summary = summarize(rows, mode="deterministic")
-    attach_check(summary, "contradiction", evaluate_contradiction(conn))
-    attach_check(summary, "management_audit", evaluate_management_audit(conn))
+    if categories is None or "contradiction" in categories:
+        attach_check(summary, "contradiction", evaluate_contradiction(conn))
+    if categories is None or "management_audit" in categories:
+        attach_check(summary, "management_audit", evaluate_management_audit(conn))
     return summary
 
 
-def parse_numbers(text: str) -> list[float]:
-    values = []
-    for match in NUMBER_RE.finditer(text or ""):
-        raw = match.group(1).replace(",", "").replace("$", "")
-        try:
-            value = float(raw)
-        except ValueError:
-            continue
-        unit = (match.group(2) or "").lower()
-        if unit in SCALE:
-            value *= SCALE[unit]
-        values.append(value)
-    return values
-
-
-def _matches_answer(numbers: list[float], question: Question) -> bool:
-    for value in numbers:
-        if _within_one_percent(value, question.answer):
-            return True
-        # percentages may come back as fractions ("0.195" for 19.5%)
-        if question.unit == "percent" and _within_one_percent(value * 100, question.answer):
-            return True
-    return False
+# ---------------------------------------------------------------------------
+# Live evaluation
 
 
 def build_metric_digest(conn: sqlite3.Connection, company_ids: set[int]) -> str:
@@ -499,109 +764,209 @@ def build_metric_digest(conn: sqlite3.Connection, company_ids: set[int]) -> str:
     return "\n".join(lines)
 
 
+def _digest_prompt(conn: sqlite3.Connection, question: Question) -> str:
+    company_ids = {question.company_id}
+    if question.swap_company_id is not None:
+        company_ids.add(question.swap_company_id)
+    digest = build_metric_digest(conn, company_ids)
+    return (
+        "Answer using only the figures in the digest below. Every figure is in US dollars. "
+        "For margin or CAGR questions, compute the percentage from these figures.\n\n"
+        f"METRIC DIGEST (ORACLE - contains the exact figures)\n{digest}\n\n"
+        f"Question: {question.question}\n"
+        "Reply with the final number only, prefixed by 'ANSWER: '."
+    )
+
+
+def render_open_book_pages(bundle) -> str:
+    """Only document pages, never a digest source.
+
+    ``assemble_investigation_context`` prepends a company profile, a metric
+    digest, an event digest and a statement digest. They are deliberately
+    dropped here; the assertions below fail loudly if the metric digest ever
+    reaches the rendered prompt.
+    """
+    pages = [source for source in bundle.sources if source.kind == "document_page"]
+    if not pages:
+        raise RuntimeError("open-book context contains no document pages")
+    all_kinds = {source.kind for source in bundle.sources}
+    page_kinds = {source.kind for source in pages}
+    # The assembler does build a metric digest; open-book must exclude it.
+    assert "metric_digest" in all_kinds, (
+        "expected assemble_investigation_context to supply a metric digest to exclude"
+    )
+    assert "metric_digest" not in page_kinds
+    assert page_kinds == {"document_page"}
+    parts = []
+    for source in pages:
+        location = f" | {source.document_title} | page {source.page_number}"
+        if source.section_heading:
+            location += f" | section: {source.section_heading[:120]}"
+        parts.append(
+            f"[SOURCE {source.evidence_id}]{location}\n{source.text}\n[/SOURCE {source.evidence_id}]"
+        )
+    rendered = "\n\n".join(parts)
+    # Belt and braces: none of the digest headers may survive in the prompt.
+    for marker in ("ANNUAL FINANCIAL METRICS", "FINANCIAL EVENT TIMELINE",
+                   "MANAGEMENT STATEMENTS", "COMPANY:"):
+        if marker in rendered:
+            raise RuntimeError(f"open-book prompt leaked digest content: {marker!r}")
+    return rendered
+
+
+def _open_book_prompt(conn: sqlite3.Connection, question: Question) -> tuple[str, int, int]:
+    """(prompt, page count, estimated page tokens) with no metric digest."""
+    bundle = context_service.assemble_investigation_context(
+        conn,
+        [question.company_id],
+        question.question,
+        budget=OPEN_BOOK_BUDGET,
+        mode="hybrid",
+    )
+    rendered = render_open_book_pages(bundle)
+    from app.services import savant
+
+    tokens = savant.estimate_tokens(rendered)
+    prompt = (
+        "The document pages below are excerpts from SEC filings. Answer the question using "
+        "only these pages.\n\n"
+        f"DOCUMENT PAGES\n{rendered}\n\n"
+        f"Question: {question.question}\n"
+        "Reply with the final number only, prefixed by 'ANSWER: '."
+    )
+    return prompt, len([s for s in bundle.sources if s.kind == "document_page"]), tokens
+
+
 def evaluate_live(conn: sqlite3.Connection, questions: list[Question],
-                  limit: int | None = None) -> dict:
+                  limit: int | None = None, mode: str = "open-book",
+                  categories: set[str] | None = None) -> dict:
     from app.services import savant
 
     selected = questions[:limit] if limit else questions
     rows = []
     for question in selected:
-        company_ids = {question.company_id}
-        if question.swap_company_id is not None:
-            company_ids.add(question.swap_company_id)
-        digest = build_metric_digest(conn, company_ids)
-        prompt = (
-            "Answer using only the figures in the digest below. Every figure is in US dollars. "
-            "For margin or CAGR questions, compute the percentage from these figures.\n\n"
-            f"METRIC DIGEST\n{digest}\n\n"
-            f"Question: {question.question}\n"
-            "Reply with the final number only, prefixed by 'ANSWER: '."
-        )
+        if mode == "digest":
+            prompt = _digest_prompt(conn, question)
+            instructions = "You are a precise financial analyst. Never guess a figure."
+            pages = 0
+            context_tokens = 0
+        else:
+            try:
+                prompt, pages, context_tokens = _open_book_prompt(conn, question)
+            except (ValueError, RuntimeError) as exc:
+                rows.append({"question": question, "covered": False, "grade": "wrong",
+                             "attribution_error": False, "pages": 0, "context_tokens": 0,
+                             "response": f"CONTEXT ERROR: {exc}"})
+                continue
+            instructions = ("You are a precise financial analyst reading SEC filings. "
+                            "Use only the supplied pages and never guess a figure.")
         try:
-            data = savant.call(
-                prompt,
-                instructions="You are a precise financial analyst. Never guess a figure.",
-            )
+            data = savant.call(prompt, instructions=instructions)
         except savant.SavantError as exc:
             # One API failure is recorded as a missed question, never hidden and
             # never allowed to abort the rest of the run.
-            rows.append({"question": question, "covered": False, "correct": False,
-                         "attribution_error": False, "response": f"ERROR: {exc}"})
+            rows.append({"question": question, "covered": False, "grade": "wrong",
+                         "attribution_error": False, "pages": pages,
+                         "context_tokens": context_tokens, "response": f"ERROR: {exc}"})
             continue
-        numbers = parse_numbers(savant.extract_text(data))
-        correct = _matches_answer(numbers, question)
+        text = savant.extract_text(data)
+        grade = grade_answer(text, question)
         attribution_error = (
             question.swap_company_id is not None
             and question.swap_answer is not None
-            and not _close(question.swap_answer, question.answer)
-            and not correct
-            and any(_within_one_percent(value, question.swap_answer) for value in numbers)
+            and not _relative_match(question.swap_answer, question.answer, EXACT_TOLERANCE)
+            and grade == "wrong"
+            and any(_relative_match(number.value, question.swap_answer, WITHIN_TOLERANCE)
+                    for number in parse_numbers(text))
         )
-        rows.append({"question": question, "covered": bool(numbers), "correct": correct,
-                     "attribution_error": attribution_error, "response": savant.extract_text(data)})
-    summary = summarize(rows, mode="live", model=config.SUBQ_MODEL)
-    attach_check(summary, "contradiction", evaluate_contradiction(conn))
-    attach_check(summary, "management_audit", evaluate_management_audit(conn))
+        rows.append({"question": question, "covered": bool(parse_numbers(text)),
+                     "grade": grade, "attribution_error": attribution_error,
+                     "pages": pages, "context_tokens": context_tokens, "response": text})
+    summary = summarize(rows, mode="live", model=config.SUBQ_MODEL, live_mode=mode)
+    if categories is None or "contradiction" in categories:
+        attach_check(summary, "contradiction", evaluate_contradiction(conn))
+    if categories is None or "management_audit" in categories:
+        attach_check(summary, "management_audit", evaluate_management_audit(conn))
     return summary
 
 
-def summarize(rows: list[dict], mode: str, model: str | None = None) -> dict:
+# ---------------------------------------------------------------------------
+# Summaries
+
+
+def summarize(rows: list[dict], mode: str, model: str | None = None,
+              live_mode: str | None = None) -> dict:
     categories: dict[str, dict] = {}
     for row in rows:
         stats = categories.setdefault(row["question"].category, {
-            "questions": 0, "correct": 0, "covered": 0, "attribution_errors": 0,
+            "questions": 0, "correct": 0, "exact": 0, "covered": 0,
+            "attribution_errors": 0, "pages": 0, "context_tokens": 0,
             "graded_by": "model" if mode == "live" else "deterministic",
         })
+        grade = row.get("grade", "wrong")
         stats["questions"] += 1
-        stats["correct"] += int(row["correct"])
+        stats["correct"] += int(grade in ("exact", "within_1pct"))
+        stats["exact"] += int(grade == "exact")
         stats["covered"] += int(row["covered"])
         stats["attribution_errors"] += int(row["attribution_error"])
+        stats["pages"] += row.get("pages", 0)
+        stats["context_tokens"] += row.get("context_tokens", 0)
     total = {
         "questions": len(rows),
-        "correct": sum(row["correct"] for row in rows),
+        "correct": sum(row.get("grade") in ("exact", "within_1pct") for row in rows),
+        "exact": sum(row.get("grade") == "exact" for row in rows),
         "covered": sum(row["covered"] for row in rows),
         "attribution_errors": sum(row["attribution_error"] for row in rows),
+        "pages": sum(row.get("pages", 0) for row in rows),
+        "context_tokens": sum(row.get("context_tokens", 0) for row in rows),
     }
     discriminative = sum(
         1 for row in rows
         if row["question"].swap_company_id is not None
         and row["question"].swap_answer is not None
-        and not _close(row["question"].swap_answer, row["question"].answer)
+        and not _relative_match(row["question"].swap_answer, row["question"].answer,
+                                EXACT_TOLERANCE)
     )
     failures = []
     for row in rows:
-        if row["correct"]:
+        if row.get("grade") == "exact":
             continue
-        failure = {"question": row["question"].question, "expected": row["question"].answer}
+        failure = {"question": row["question"].question, "expected": row["question"].answer,
+                   "grade": row.get("grade", "wrong")}
         if "derived" in row:
             failure["got"] = row["derived"]
         elif "response" in row:
             failure["got"] = row["response"]
         failures.append(failure)
-    return {"mode": mode, "model": model, "categories": categories,
-            "total": total, "discriminative_traps": discriminative // 2,
-            "failures": failures}
+    return {"mode": mode, "live_mode": live_mode, "model": model,
+            "categories": categories, "total": total,
+            "discriminative_traps": discriminative // 2, "failures": failures}
+
+
+def section_key(summary: dict) -> str:
+    if summary["mode"] == "deterministic":
+        return "deterministic"
+    return "live-oracle" if summary["live_mode"] == "digest" else "live-open-book"
 
 
 # ---------------------------------------------------------------------------
 # Report
 
 
-def _accuracy(correct: int, questions: int) -> str:
-    return f"{correct / questions * 100:.1f}%" if questions else "n/a"
-
-
 def _category_row(name: str, stats: dict | None) -> str:
     if stats is None or not stats.get("questions"):
-        return f"| {name} | - | 0 | 0 | n/a (no data) | - |"
+        return f"| {name} | - | 0 | 0 | n/a (no data) | 0 | n/a (no data) | - |"
+    count = stats["questions"]
+    exact = stats.get("exact", stats["correct"])
+    within = stats["correct"]
     recall = "-"
     if name == "contradiction":
         recall = f"{stats['recall']} (recall)"
     elif name == "management_audit":
         recall = f"{stats['agreement']} (agreement)"
-    return (f"| {name} | {stats.get('graded_by', '-')} | {stats['questions']} | "
-            f"{stats['correct']} | {_accuracy(stats['correct'], stats['questions'])} | "
-            f"{recall} |")
+    return (f"| {name} | {stats.get('graded_by', '-')} | {count} | "
+            f"{exact}/{count} | {_accuracy_with_ci(exact, count)} | "
+            f"{within}/{count} | {_accuracy_with_ci(within, count)} | {recall} |")
 
 
 def _category_notes(summary: dict) -> list[str]:
@@ -622,22 +987,50 @@ def _category_notes(summary: dict) -> list[str]:
             f"(requested {audit_stats['requested']}); stored classes: "
             f"{audit_stats['stored_classes']}."
         )
+    for name, description in (
+        ("scale_trap", "filings present the figure in millions and the answer is requested in dollars"),
+        ("period_trap", "fiscal year label differs from the calendar year it mostly covers"),
+    ):
+        stats = summary["categories"].get(name)
+        if stats is None:
+            continue
+        if stats.get("questions"):
+            notes.append(f"{name}: {stats['questions']} trap question(s) built - {description}.")
+        else:
+            notes.append(f"{name}: n/a (no data) - {description}.")
     return notes
 
 
 def _interpretation(summary: dict) -> list[str]:
     total = summary["total"]
+    count = total["questions"]
     if summary["mode"] == "live":
-        count = total["questions"]
-        lines = [
-            f"Live model accuracy is {total['correct']}/{count} "
-            f"({_accuracy(total['correct'], count)}) on {count} questions. One answer is "
-            f"worth {100 / count:.1f} percentage points at this sample size, so the number is "
-            "indicative, not a 100% claim.",
+        exact_ci = _accuracy_with_ci(total["exact"], count)
+        within_ci = _accuracy_with_ci(total["correct"], count)
+        if summary["live_mode"] == "digest":
+            lines = [
+                f"**ORACLE upper bound, not an open-book score.** Exact: {total['exact']}/{count} "
+                f"({exact_ci}); within 1%: {total['correct']}/{count} ({within_ci}).",
+                "Every prompt contained a clean metric digest with the golden figures, so this "
+                "measures copying and arithmetic over a supplied table, not document research. "
+                "The golden answers come from the same database as the digest, which makes the "
+                "measurement circular. Compare with `--mode open-book`.",
+            ]
+        else:
+            lines = [
+                f"Open-book accuracy: exact {total['exact']}/{count} ({exact_ci}); "
+                f"within 1% {total['correct']}/{count} ({within_ci}).",
+                ("Every prompt contained raw filing pages only (budget "
+                 f"{OPEN_BOOK_BUDGET:,} tokens; no metric digest, asserted in code). "
+                 "Retrieval and context-assembly limits are part of this number, which is "
+                 "what makes it the honest document-QA measure."),
+            ]
+        lines.append(
             f"Entity-swap attribution errors: {total['attribution_errors']}. The "
             "`contradiction` and `management_audit` rows are deterministic checks (no LLM) "
-            "and are not part of the model-graded total.",
-        ]
+            "and are not part of the model-graded total. Intervals are Wilson 95% CIs - at "
+            f"n={count} one answer is worth {100 / count:.1f} percentage points."
+        )
         return lines
 
     lines = [
@@ -664,24 +1057,44 @@ def _interpretation(summary: dict) -> list[str]:
 
 def render_report(summary: dict) -> str:
     total = summary["total"]
-    title = ("## Deterministic layer (no network)" if summary["mode"] == "deterministic"
-             else f"## Model accuracy (live API run, `{summary['model']}`)")
+    if summary["mode"] == "deterministic":
+        title = "## Deterministic layer (no network)"
+        description = ("Mode: `deterministic` - every answer is re-derived from the SQLite "
+                       "database and checked against the golden value.")
+    elif summary["live_mode"] == "digest":
+        title = (f"## ORACLE upper bound - metric digest in prompt (live API run, "
+                 f"`{summary['model']}`)")
+        description = (
+            "Mode: `live --mode digest` - **ORACLE**: the prompt contains a clean metric "
+            "digest of the relevant companies, i.e. the exact figures needed. This is an "
+            "upper bound that measures copying/arithmetic, not filing research."
+        )
+    else:
+        title = (f"## Open-book accuracy - raw filing pages only (live API run, "
+                 f"`{summary['model']}`)")
+        description = (
+            "Mode: `live --mode open-book` - the prompt contains only raw document pages "
+            f"assembled from the filings (budget {OPEN_BOOK_BUDGET:,} tokens). No metric, "
+            "event or statement digest is included (checked in code)."
+        )
     lines = [
         title,
         "",
-        ("Mode: `deterministic` - every answer is re-derived from the SQLite database and "
-         "checked against the golden value." if summary["mode"] == "deterministic" else
-         "Mode: `live` - question/answer categories are sent to the model; the check "
-         "categories run deterministically without the model."),
+        description,
         "",
-        "| category | graded by | questions | correct | accuracy | recall / agreement |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| category | graded by | n | exact | exact acc % (Wilson 95% CI) | within 1% | "
+        "within-1% acc % (Wilson 95% CI) | recall / agreement |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for category in CATEGORIES:
         lines.append(_category_row(category, summary["categories"].get(category)))
     total_label = "**total (model-graded)**" if summary["mode"] == "live" else "**total**"
-    lines.append(f"| {total_label} | | {total['questions']} | {total['correct']} | "
-                 f"{_accuracy(total['correct'], total['questions'])} | - |")
+    lines.append(
+        f"| {total_label} | | {total['questions']} | {total['exact']}/{total['questions']} | "
+        f"{_accuracy_with_ci(total['exact'], total['questions'])} | "
+        f"{total['correct']}/{total['questions']} | "
+        f"{_accuracy_with_ci(total['correct'], total['questions'])} | - |"
+    )
     lines.append("")
     if summary["mode"] == "deterministic":
         lines.append(
@@ -691,9 +1104,16 @@ def render_report(summary: dict) -> str:
         )
     else:
         lines.append(
-            f"Questions answered: {total['covered']}/{total['questions']}. "
+            f"Responses containing a number: {total['covered']}/{total['questions']}. "
             f"Entity-swap attribution errors: {total['attribution_errors']}."
         )
+        if summary["live_mode"] == "open-book" and total["questions"]:
+            lines.append(
+                f"Pages supplied: {total['pages']} total "
+                f"(avg {total['pages'] / total['questions']:.1f} per question); "
+                f"estimated page tokens: {total['context_tokens']} "
+                f"(avg {total['context_tokens'] // total['questions']})."
+            )
     notes = _category_notes(summary)
     if notes:
         lines.append("")
@@ -701,31 +1121,37 @@ def render_report(summary: dict) -> str:
     lines += ["", "### Reading these numbers", ""]
     lines.extend(f"- {line}" for line in _interpretation(summary))
     if summary["failures"]:
-        lines += ["", "### Missed questions", ""]
+        lines += ["", "### Missed or imprecise questions", ""]
         for failure in summary["failures"][:20]:
-            lines.append(f"- {failure['question']} (expected {failure['expected']!r}, "
-                         f"got {failure.get('got')!r})")
+            lines.append(f"- [{GRADE_LABEL[failure['grade']]}] {failure['question']} "
+                         f"(expected {failure['expected']!r}, got {failure.get('got')!r})")
     return "\n".join(lines)
 
 
 def print_summary(summary: dict) -> None:
-    print(f"mode: {summary['mode']}" + (f" ({summary['model']})" if summary["model"] else ""))
-    print(f"{'category':<18}{'graded by':<14}{'questions':>10}{'correct':>9}{'accuracy':>10}"
-          f"{'recall':>9}")
+    label = summary["mode"]
+    if summary["mode"] == "live":
+        label = f"live/{summary['live_mode']}"
+    print(f"mode: {label}" + (f" ({summary['model']})" if summary["model"] else ""))
+    print(f"{'category':<18}{'graded by':<14}{'n':>5}{'exact':>9}{'exact acc':>11}"
+          f"{'within':>8}{'within acc':>12}{'recall':>9}")
     for category in CATEGORIES:
         stats = summary["categories"].get(category)
         if stats is None or not stats.get("questions"):
-            print(f"{category:<18}{'-':<14}{0:>10}{0:>9}{'n/a':>10}{'-':>9}")
+            print(f"{category:<18}{'-':<14}{0:>5}{0:>9}{'n/a':>11}{0:>8}{'n/a':>12}{'-':>9}")
             continue
         recall = stats.get("recall", "-")
         if category == "management_audit":
             recall = stats.get("agreement", "-")
-        print(f"{category:<18}{stats.get('graded_by', '-'):<14}{stats['questions']:>10}"
-              f"{stats['correct']:>9}"
-              f"{_accuracy(stats['correct'], stats['questions']):>10}{recall:>9}")
+        count = stats["questions"]
+        print(f"{category:<18}{stats.get('graded_by', '-'):<14}{count:>5}"
+              f"{stats.get('exact', stats['correct']):>9}"
+              f"{_accuracy(stats.get('exact', stats['correct']), count):>11}"
+              f"{stats['correct']:>8}{_accuracy(stats['correct'], count):>12}{recall:>9}")
     total = summary["total"]
-    print(f"{'total':<18}{'':<14}{total['questions']:>10}{total['correct']:>9}"
-          f"{_accuracy(total['correct'], total['questions']):>10}")
+    print(f"{'total':<18}{'':<14}{total['questions']:>5}{total['exact']:>9}"
+          f"{_accuracy(total['exact'], total['questions']):>11}{total['correct']:>8}"
+          f"{_accuracy(total['correct'], total['questions']):>12}")
     if summary["mode"] == "deterministic":
         print(f"coverage: {total['covered']}/{total['questions']}, "
               f"attribution errors: {total['attribution_errors']}")
@@ -758,8 +1184,13 @@ def main(argv: list[str] | None = None) -> int:
                       help="no network: re-derive golden answers from the database (default)")
     mode.add_argument("--live", action="store_true",
                       help="ask SubQ Savant (subq-savant-1.4); needs SUBQ_API_KEY")
+    parser.add_argument("--mode", choices=LIVE_MODES, default="open-book",
+                        help="live mode: 'open-book' (raw filing pages, default, honest) or "
+                             "'digest' (ORACLE upper bound: metric digest in the prompt)")
     parser.add_argument("--limit", type=int, default=None,
-                        help="maximum number of questions in live mode")
+                        help="maximum number of golden questions (applies after --category)")
+    parser.add_argument("--category", action="append", choices=CATEGORIES, default=None,
+                        help="only run this category (repeatable)")
     args = parser.parse_args(argv)
 
     if not config.DB_PATH.exists():
@@ -770,18 +1201,23 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
 
+    categories = set(args.category) if args.category else None
     conn = connect_readonly()
     try:
         questions = build_golden_set(conn)
-        if not questions:
+        if categories is not None:
+            questions = [q for q in questions if q.category in categories]
+        if not questions and (categories is None or categories & set(QA_CATEGORIES)):
             print("no golden questions could be built from the database", file=sys.stderr)
             return 1
-        summary = evaluate_live(conn, questions, args.limit) if args.live \
-            else evaluate_deterministic(conn, questions)
+        if args.live:
+            summary = evaluate_live(conn, questions, args.limit, args.mode, categories)
+        else:
+            summary = evaluate_deterministic(conn, questions, categories)
     finally:
         conn.close()
 
-    destination = write_section(summary["mode"], render_report(summary))
+    destination = write_section(section_key(summary), render_report(summary))
     print_summary(summary)
     print(f"\nreport section written to {destination.relative_to(ROOT)}")
     return 0
