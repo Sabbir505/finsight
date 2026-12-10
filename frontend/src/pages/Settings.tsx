@@ -13,6 +13,15 @@ interface NewCompany {
 
 const EMPTY_COMPANY: NewCompany = { name: "", ticker: "", cik: "", exchange: "NASDAQ" };
 
+// Measured with scripts/evaluate_accuracy.py (open-book mode, subq-savant-1.4):
+// the same 30 XBRL-derived questions at three context budgets. These are
+// evaluation results, not company financial data.
+const EVALUATION = [
+  { budget: "20k", within: 33.3, exact: 26.7, questions: 30 },
+  { budget: "100k", within: 60.0, exact: 53.3, questions: 30 },
+  { budget: "400k", within: 83.3, exact: 70.0, questions: 30 },
+];
+
 export function Settings() {
   const { companies, refresh } = useCompany();
   const [settings, setSettings] = useState<SettingsData | null>(null);
@@ -118,6 +127,42 @@ export function Settings() {
           You can also upload PDFs for any company on the Documents page.
         </p>
         {error != null && <ErrorState error={error} />}
+      </Section>
+
+      <Section title="Model evaluation" aside="open-book accuracy, measured">
+        <table className="w-full max-w-2xl border-collapse text-[13px]">
+          <thead>
+            <tr className="text-left text-xs text-faint">
+              <th className="py-2 pr-4 font-normal">Context budget</th>
+              <th className="py-2 pr-4 font-normal">Questions</th>
+              <th className="py-2 pr-4 font-normal">Within 1%</th>
+              <th className="py-2 font-normal">Exact match</th>
+            </tr>
+          </thead>
+          <tbody>
+            {EVALUATION.map((row) => (
+              <tr key={row.budget} className="border-t border-line/70">
+                <td className="num py-2 pr-4 text-ink">{row.budget} tokens</td>
+                <td className="num py-2 pr-4 text-muted">{row.questions}</td>
+                <td className="num py-2 pr-4">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-1 w-16 overflow-hidden rounded-sm bg-panel2">
+                      <span className="block h-full bg-brass" style={{ width: `${row.within}%` }} />
+                    </span>
+                    {row.within.toFixed(1)}%
+                  </span>
+                </td>
+                <td className="num py-2 text-muted">{row.exact.toFixed(1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-3 max-w-3xl text-xs leading-5 text-faint">
+          Same 30 questions, raw filing pages only, model subq-savant-1.4. More context measurably improves
+          accuracy (2.5× from 20k to 400k) - but even 400k is not perfect. The oracle mode (metric digest in
+          the prompt) scores much higher and is reported separately; it is an upper bound, not real
+          accuracy. Full methodology: <span className="num">docs/ACCURACY.md</span>.
+        </p>
       </Section>
 
       <Section title="Runtime configuration">
