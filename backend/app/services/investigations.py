@@ -37,6 +37,7 @@ RULES (non-negotiable):
 10. Do not silently ignore missing historical periods.
 11. Do not claim to have reviewed documents that were not supplied.
 12. Clearly distinguish reported and calculated metrics.
+13. You may call the supplied tools (lookup_metric, calculate) for exact metric lookups and arithmetic instead of guessing.
 
 EVIDENCE FORMAT: the context contains [SOURCE S#] ... [/SOURCE S#] blocks.
 Every claim's evidence_ids MUST use those exact S# identifiers.
@@ -323,7 +324,7 @@ def plan_investigation(conn: sqlite3.Connection, investigation_id: int, bundle: 
     """P1 plan pass. Best effort: any failure returns None and never raises."""
     step_id, payload = _step_start(conn, investigation_id, "P1", {"route": route})
     try:
-        parsed, _raw, _text = savant.structured_call(
+        parsed, raw, _text = savant.structured_call(
             build_plan_prompt(bundle, question, route, reading_notes),
             instructions=PLAN_SYSTEM_PROMPT,
             timeout=600,
@@ -341,6 +342,9 @@ def plan_investigation(conn: sqlite3.Connection, investigation_id: int, bundle: 
         plan = {"sub_questions": sub_questions}
         if _needs_coverage(question, route):
             plan["coverage"] = _parse_coverage(parsed.get("coverage"))
+        response_id = raw.get("id") if isinstance(raw, dict) else None
+        if response_id:
+            plan["response_id"] = response_id  # lets the report pass chain onto the plan
         _step_finish(conn, step_id, payload, "completed", plan)
         return plan
     except Exception as exc:  # noqa: BLE001 - the plan is optional by design
@@ -374,6 +378,94 @@ def _metric(conn: sqlite3.Connection, company_id: int, name: str, year: int) -> 
         (company_id, name, year),
     ).fetchone()
     return row["value"] if row else None
+
+
+# Tools offered to the report pass: real DB lookups and deterministic
+# arithmetic, so the model never has to invent a figure or do mental maths.
+INVESTIGATION_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "lookup_metric",
+            "description": "Look up one reported annual financial metric for a company "
+                           "ticker and fiscal year from the database.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "company": {"type": "string", "description": "Company ticker, e.g. NVDA"},
+                    "metric": {"type": "string", "description": "Metric name, e.g. revenue"},
+                    "fiscal_year": {"type": "integer", "description": "Fiscal year, e.g. 2024"},
+                },
+                "required": ["company", "metric", "fiscal_year"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "calculate",
+            "description": "Run deterministic arithmetic: margin = value_a / value_b, "
+                           "growth = (value_a - value_b) / |value_b|, fcf = value_a - value_b.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "metric": {"type": "string", "enum": ["margin", "growth", "fcf"]},
+                    "value_a": {"type": "number"},
+                    "value_b": {"type": "number"},
+                },
+                "required": ["metric", "value_a", "value_b"],
+                "additionalProperties": False,
+            },
+        },
+    },
+]
+
+
+def lookup_metric(conn: sqlite3.Connection, company: str, metric: str,
+                  fiscal_year: int) -> dict:
+    """Tool: one reported annual metric, with its page and document."""
+    row = conn.execute(
+        "SELECT id FROM companies WHERE UPPER(ticker) = UPPER(?)", (str(company),)
+    ).fetchone()
+    if row is None:
+        return {"error": f"unknown company '{company}'"}
+    metric_row = conn.execute(
+        "SELECT value, unit, source_page, document_id FROM financial_metrics "
+        "WHERE company_id = ? AND metric_name = ? AND fiscal_year = ? "
+        "AND fiscal_period = 'FY' ORDER BY id LIMIT 1",
+        (row["id"], str(metric), int(fiscal_year)),
+    ).fetchone()
+    if metric_row is None:
+        return {"error": f"no {metric} metric for {company} FY{fiscal_year}"}
+    return {"value": metric_row["value"], "unit": metric_row["unit"],
+            "source_page": metric_row["source_page"],
+            "document_id": metric_row["document_id"]}
+
+
+def calculate(metric: str, value_a: float, value_b: float) -> dict:
+    """Tool: deterministic arithmetic delegated to calculations.py."""
+    formula = str(metric or "").lower()
+    if formula == "margin":
+        result = calculations.margin(value_a, value_b)
+    elif formula == "growth":
+        result = calculations.growth(value_a, value_b)
+    elif formula == "fcf":
+        result = calculations.free_cash_flow(value_a, value_b)
+    else:
+        return {"error": f"unsupported formula '{metric}' (supported: margin, growth, fcf)"}
+    return {"metric": result.metric_name, "formula": result.formula,
+            "value": result.value, "unit": result.unit,
+            "status": result.status, "note": result.note}
+
+
+def tool_implementations(conn: sqlite3.Connection) -> dict:
+    """Tool name -> callable, bound to the open connection."""
+    return {
+        "lookup_metric": lambda company, metric, fiscal_year: lookup_metric(
+            conn, company, metric, fiscal_year),
+        "calculate": calculate,
+    }
 
 
 def _calculation_records(conn: sqlite3.Connection, investigation_id: int) -> list[dict]:
@@ -791,7 +883,10 @@ def run_investigation(conn: sqlite3.Connection, investigation_id: int,
         try:
             parsed, raw, text = savant.structured_call(
                 prompt, instructions=SYSTEM_PROMPT, timeout=900,
-                max_output_tokens=config.SAVANT_MAX_OUTPUT_TOKENS)
+                max_output_tokens=config.SAVANT_MAX_OUTPUT_TOKENS,
+                tools=INVESTIGATION_TOOLS,
+                tool_impls=tool_implementations(conn),
+                previous_response_id=(plan or {}).get("response_id"))
         except savant.SavantError as exc:
             _step_finish(conn, step_id, step_payload, "failed", error=str(exc))
             raw_text = getattr(exc, "raw_text", None)

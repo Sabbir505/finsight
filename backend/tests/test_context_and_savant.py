@@ -491,3 +491,113 @@ def test_plan_requires_and_parses_coverage_matrix(conn, monkeypatch):
         conn, investigation_id, bundle, question, "causal")
     assert plan["coverage"] == [{"sub_question": "a", "years": [2013, 2014]}]
 
+
+def _lookup_tool() -> dict:
+    return {"type": "function", "function": {
+        "name": "lookup_metric",
+        "description": "look up a metric",
+        "parameters": {"type": "object", "properties": {
+            "company": {"type": "string"}, "metric": {"type": "string"},
+            "fiscal_year": {"type": "integer"}},
+            "required": ["company", "metric", "fiscal_year"]}}}
+
+
+def test_call_runs_function_call_and_sends_output_back(monkeypatch):
+    monkeypatch.setattr(config, "SUBQ_API_KEY", "test")
+    first = {"id": "resp_1", "output": [
+        {"type": "function_call", "name": "lookup_metric",
+         "arguments": '{"company": "NVDA", "metric": "revenue", "fiscal_year": 2024}',
+         "call_id": "call_1"}]}
+    second = {"id": "resp_2", "output": [
+        {"type": "message", "content": [
+            {"type": "output_text", "text": "Revenue was 1000."}]}]}
+    client = _RecordingClient([_FakeResponse(200, first), _FakeResponse(200, second)])
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: client)
+    seen = {}
+
+    def impl(company, metric, fiscal_year):
+        seen.update(company=company, metric=metric, fiscal_year=fiscal_year)
+        return {"value": 1000, "unit": "USD"}
+
+    data = savant.call("prompt", tools=[_lookup_tool()],
+                       tool_impls={"lookup_metric": impl})
+    assert seen == {"company": "NVDA", "metric": "revenue", "fiscal_year": 2024}
+    assert len(client.payloads) == 2
+    sent = [item for item in client.payloads[1]["input"]
+            if item.get("type") == "function_call_output"]
+    assert sent == [{"type": "function_call_output", "call_id": "call_1",
+                     "output": '{"value": 1000, "unit": "USD"}'}]
+    assert savant.extract_text(data) == "Revenue was 1000."
+
+
+def test_call_tool_errors_become_output_strings(monkeypatch):
+    monkeypatch.setattr(config, "SUBQ_API_KEY", "test")
+    first = {"output": [
+        {"type": "function_call", "name": "missing_tool",
+         "arguments": '{"x": 1}', "call_id": "call_9"},
+        {"type": "function_call", "name": "known",
+         "arguments": "not json", "call_id": "call_10"}]}
+    second = {"output": [{"content": [{"type": "output_text", "text": "ok"}]}]}
+    client = _RecordingClient([_FakeResponse(200, first), _FakeResponse(200, second)])
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: client)
+
+    data = savant.call("prompt", tools=[_lookup_tool()],
+                       tool_impls={"known": lambda **kwargs: 1})
+    outputs = [item["output"] for item in client.payloads[1]["input"]
+               if item.get("type") == "function_call_output"]
+    assert outputs[0].startswith("Error: unknown tool")
+    assert outputs[1].startswith("Error: invalid arguments")
+    assert savant.extract_text(data) == "ok"
+
+
+def test_call_includes_previous_response_id(monkeypatch):
+    monkeypatch.setattr(config, "SUBQ_API_KEY", "test")
+    client = _RecordingClient([_FakeResponse(200, {"output_text": "hi"})])
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: client)
+    savant.call("hello", previous_response_id="resp_prev")
+    assert client.payloads[0]["previous_response_id"] == "resp_prev"
+
+    default_client = _RecordingClient([_FakeResponse(200, {"output_text": "hi"})])
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: default_client)
+    savant.call("hello")
+    assert "previous_response_id" not in default_client.payloads[0]
+
+
+def test_investigation_tools_query_db_and_calculate(conn):
+    conn.execute(
+        "INSERT INTO financial_metrics(company_id, metric_name, value, unit, fiscal_year, "
+        "fiscal_period, reporting_basis, source_page) "
+        "VALUES (1, 'revenue', 1000, 'USD', 2024, 'FY', 'reported', 12)")
+    conn.commit()
+    impls = investigations.tool_implementations(conn)
+    assert impls["lookup_metric"](company="NVDA", metric="revenue", fiscal_year=2024) == {
+        "value": 1000, "unit": "USD", "source_page": 12, "document_id": None}
+    assert "error" in impls["lookup_metric"](
+        company="NOPE", metric="revenue", fiscal_year=2024)
+    assert impls["calculate"](metric="margin", value_a=50, value_b=200)["value"] == 0.25
+    assert impls["calculate"](metric="growth", value_a=120, value_b=100)["value"] == pytest.approx(0.2)
+    assert impls["calculate"](metric="fcf", value_a=300, value_b=100)["value"] == 200
+    assert "error" in impls["calculate"](metric="nope", value_a=1, value_b=2)
+
+
+def test_report_pass_gets_tools_and_plan_response_id(conn, monkeypatch):
+    investigation_id = investigations.create_investigation(conn, 1, "How did revenue evolve?")
+    calls = []
+
+    def fake_structured_call(prompt, **kwargs):
+        calls.append(kwargs)
+        if kwargs.get("schema_name") == "investigation_plan":
+            return {"sub_questions": ["a", "b", "c"]}, {"id": "resp_plan"}, "{}"
+        report = {"executive_summary": "Report.", "claims": []}
+        return report, {}, "{}"
+
+    monkeypatch.setattr(savant, "structured_call", fake_structured_call)
+    investigations.run_investigation(conn, investigation_id)
+
+    assert calls[0].get("previous_response_id") is None  # plan is not chained
+    report_kwargs = calls[-1]
+    assert [tool["function"]["name"] for tool in report_kwargs["tools"]] == [
+        "lookup_metric", "calculate"]
+    assert set(report_kwargs["tool_impls"]) == {"lookup_metric", "calculate"}
+    assert report_kwargs["previous_response_id"] == "resp_plan"
+

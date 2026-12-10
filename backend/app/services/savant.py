@@ -48,9 +48,80 @@ def _headers() -> dict:
 
 LONG_REQUEST_S = 900.0  # observed server cutoff is ~1000s; don't retry requests that ran this long
 
+MAX_TOOL_ROUNDS = 3  # at most 3 tool-execution rounds per call
+
 
 def _json_schema_format(schema: dict, name: str) -> dict:
     return {"type": "json_schema", "name": name, "strict": True, "schema": schema}
+
+
+def _post_with_retries(client: httpx.Client, url: str, payload: dict, retries: int) -> dict:
+    """POST one payload, retrying retryable failures.
+
+    ``payload`` may be mutated on the structured-output fallback so later
+    requests (including tool rounds) do not resend an unsupported field.
+    """
+    last_error: Exception | None = None
+    attempt = 0
+    while attempt <= retries:
+        attempt_start = time.time()
+        try:
+            response = client.post(url, json=payload, headers=_headers())
+            if (response.status_code == 400 and "text" in payload
+                    and "format" in (response.text or "").lower()):
+                # native structured output is not supported here: drop it
+                # and retry once, keeping prompt-only JSON instructions
+                payload.pop("text", None)
+                continue
+            if response.status_code in (429, 500, 502, 503, 504) and attempt < retries:
+                time.sleep(2 * (attempt + 1))
+                attempt += 1
+                continue
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text[:500]
+            last_error = SavantError(f"SubQ HTTP {exc.response.status_code}: {detail}")
+            if exc.response.status_code < 500:
+                break
+        except httpx.HTTPError as exc:
+            elapsed = time.time() - attempt_start
+            kind = "timed out" if isinstance(exc, httpx.TimeoutException) else "connection dropped"
+            message = f"SubQ request {kind} after {elapsed:.0f}s: {exc}"
+            if elapsed > LONG_REQUEST_S:
+                raise SavantError(
+                    message + " - the API appears to cut off very long requests "
+                    "(~1000s). Retry with a smaller context budget."
+                ) from exc
+            last_error = SavantError(message)
+        if attempt < retries:
+            time.sleep(2 * (attempt + 1))
+        attempt += 1
+    raise last_error or SavantError("SubQ request failed")
+
+
+def _function_calls(data: dict) -> list[dict]:
+    return [item for item in data.get("output") or []
+            if isinstance(item, dict) and item.get("type") == "function_call"]
+
+
+def _execute_tool(item: dict, tool_impls: dict) -> str:
+    """Run one function_call item; every failure becomes an error string."""
+    name = str(item.get("name") or "")
+    impl = tool_impls.get(name)
+    if impl is None:
+        return f"Error: unknown tool '{name}'"
+    try:
+        arguments = json.loads(item.get("arguments") or "{}")
+    except (TypeError, ValueError) as exc:
+        return f"Error: invalid arguments for tool '{name}': {exc}"
+    if not isinstance(arguments, dict):
+        return f"Error: arguments for tool '{name}' must be a JSON object"
+    try:
+        result = impl(**arguments)
+    except Exception as exc:  # noqa: BLE001 - a failing tool must not crash the call
+        return f"Error: tool '{name}' failed: {exc}"
+    return result if isinstance(result, str) else json.dumps(result, default=str)
 
 
 def call(
@@ -63,6 +134,9 @@ def call(
     retries: int = 2,
     response_schema: dict | None = None,
     schema_name: str = "response",
+    tools: list[dict] | None = None,
+    tool_impls: dict[str, callable] | None = None,
+    previous_response_id: str | None = None,
 ) -> dict:
     """Call the SubQ Responses API and return the raw JSON payload.
 
@@ -70,6 +144,11 @@ def call(
     with a strict json_schema). If the deployment rejects that field with an
     HTTP 400, the request is retried once without it so callers fall back to
     prompt-only JSON instead of failing.
+
+    ``tools`` is an OpenAI-style function list; when the response asks for a
+    function call, the matching python callable in ``tool_impls`` is executed
+    and its output is sent back (at most ``MAX_TOOL_ROUNDS`` rounds).
+    ``previous_response_id`` chains this request onto an earlier response.
 
     Retry policy: retryable HTTP statuses and *fast* transport failures are
     retried. A transport failure that happened after the request had already
@@ -87,45 +166,44 @@ def call(
         payload["max_output_tokens"] = max_output_tokens
     if response_schema is not None:
         payload["text"] = {"format": _json_schema_format(response_schema, schema_name)}
+    if tools:
+        payload["tools"] = tools
+    if previous_response_id:
+        payload["previous_response_id"] = previous_response_id
     url = f"{config.SUBQ_BASE_URL.rstrip('/')}/responses"
-    last_error: Exception | None = None
-    attempt = 0
     with httpx.Client(timeout=timeout) as client:
-        while attempt <= retries:
-            attempt_start = time.time()
-            try:
-                response = client.post(url, json=payload, headers=_headers())
-                if (response.status_code == 400 and "text" in payload
-                        and "format" in (response.text or "").lower()):
-                    # native structured output is not supported here: drop it
-                    # and retry once, keeping prompt-only JSON instructions
-                    payload.pop("text", None)
-                    continue
-                if response.status_code in (429, 500, 502, 503, 504) and attempt < retries:
-                    time.sleep(2 * (attempt + 1))
-                    attempt += 1
-                    continue
-                response.raise_for_status()
-                return response.json()
-            except httpx.HTTPStatusError as exc:
-                detail = exc.response.text[:500]
-                last_error = SavantError(f"SubQ HTTP {exc.response.status_code}: {detail}")
-                if exc.response.status_code < 500:
-                    break
-            except httpx.HTTPError as exc:
-                elapsed = time.time() - attempt_start
-                kind = "timed out" if isinstance(exc, httpx.TimeoutException) else "connection dropped"
-                message = f"SubQ request {kind} after {elapsed:.0f}s: {exc}"
-                if elapsed > LONG_REQUEST_S:
-                    raise SavantError(
-                        message + " - the API appears to cut off very long requests "
-                        "(~1000s). Retry with a smaller context budget."
-                    ) from exc
-                last_error = SavantError(message)
-            if attempt < retries:
-                time.sleep(2 * (attempt + 1))
-            attempt += 1
-    raise last_error or SavantError("SubQ request failed")
+        data = _post_with_retries(client, url, payload, retries)
+        rounds = 0
+        while tools and tool_impls and rounds < MAX_TOOL_ROUNDS:
+            calls = _function_calls(data)
+            if not calls:
+                break
+            rounds += 1
+            outputs = [
+                {"type": "function_call_output", "call_id": item.get("call_id"),
+                 "output": _execute_tool(item, tool_impls)}
+                for item in calls
+            ]
+            if payload.get("previous_response_id") and data.get("id"):
+                # chained requests only need the new tool outputs; the server
+                # already holds the function_call items from the last response
+                payload["previous_response_id"] = data["id"]
+                payload["input"] = outputs
+            else:
+                history = payload.get("input")
+                if not isinstance(history, list):
+                    history = [{"role": "user", "content": history}] if history else []
+                for item, output in zip(calls, outputs):
+                    history.append({
+                        "type": "function_call",
+                        "name": item.get("name"),
+                        "arguments": item.get("arguments"),
+                        "call_id": item.get("call_id"),
+                    })
+                    history.append(output)
+                payload["input"] = history
+            data = _post_with_retries(client, url, payload, retries)
+    return data
 
 
 def extract_text(data: dict) -> str:
@@ -172,16 +250,22 @@ def structured_call(
     max_output_tokens: int | None = None,
     response_schema: dict | None = None,
     schema_name: str = "response",
+    tools: list[dict] | None = None,
+    tool_impls: dict[str, callable] | None = None,
+    previous_response_id: str | None = None,
 ) -> tuple[dict, dict, str]:
     """Call Savant and require a JSON object.
 
     Returns (parsed, raw_response, text). Retries once with a repair
     instruction when the first response is not valid JSON. ``response_schema``
-    is forwarded to :func:`call` for native structured output.
+    is forwarded to :func:`call` for native structured output, as are
+    ``tools``/``tool_impls`` and ``previous_response_id``.
     """
     raw = call(prompt, instructions=instructions, timeout=timeout,
                max_output_tokens=max_output_tokens,
-               response_schema=response_schema, schema_name=schema_name)
+               response_schema=response_schema, schema_name=schema_name,
+               tools=tools, tool_impls=tool_impls,
+               previous_response_id=previous_response_id)
     if raw.get("status") == "incomplete":
         reason = (raw.get("incomplete_details") or {}).get("reason", "unknown")
         raise SavantFormatError(
@@ -199,7 +283,9 @@ def structured_call(
         )
         raw = call(repair_prompt, instructions=instructions, timeout=timeout,
                    max_output_tokens=max_output_tokens,
-                   response_schema=response_schema, schema_name=schema_name)
+                   response_schema=response_schema, schema_name=schema_name,
+                   tools=tools, tool_impls=tool_impls,
+                   previous_response_id=previous_response_id)
         text = extract_text(raw)
         try:
             return parse_json_response(text), raw, text
