@@ -1,5 +1,9 @@
 import json
 
+import httpx
+import pytest
+
+from app import config
 from app.services import context, investigations, savant
 
 
@@ -68,3 +72,43 @@ def test_context_excludes_unbudgeted_documents(conn):
     conn.commit()
     bundle = context.assemble_investigation_context(conn, 1, "revenue", budget=3000)
     assert len(bundle.excluded_documents) >= 1
+
+
+class _FakeClient:
+    calls = 0
+
+    def __init__(self, exc):
+        self.exc = exc
+
+    def post(self, *args, **kwargs):
+        type(self).calls += 1
+        raise self.exc
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_call_retries_fast_transport_failures(monkeypatch):
+    monkeypatch.setattr(config, "SUBQ_API_KEY", "test")
+    _FakeClient.calls = 0
+    exc = httpx.ConnectError("connection refused")
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: _FakeClient(exc))
+    monkeypatch.setattr(savant.time, "sleep", lambda s: None)
+    with pytest.raises(savant.SavantError):
+        savant.call("hello", retries=2)
+    assert _FakeClient.calls == 3  # initial attempt + 2 retries
+
+
+def test_call_fails_fast_after_long_transport_failure(monkeypatch):
+    monkeypatch.setattr(config, "SUBQ_API_KEY", "test")
+    _FakeClient.calls = 0
+    exc = httpx.RemoteProtocolError("Server disconnected without sending a response.")
+    monkeypatch.setattr(savant.httpx, "Client", lambda timeout: _FakeClient(exc))
+    monkeypatch.setattr(savant.time, "sleep", lambda s: None)
+    monkeypatch.setattr(savant, "LONG_REQUEST_S", -1)  # pretend the attempt ran for minutes
+    with pytest.raises(savant.SavantError, match="smaller context budget"):
+        savant.call("hello", retries=2)
+    assert _FakeClient.calls == 1  # no doomed retries

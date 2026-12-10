@@ -34,6 +34,8 @@ Updated: 2026-12-10
 
 ## Known issues / limitations
 
+- Investigation failures observed and their causes (all recorded, never hidden): (1) output truncation - fixed by an explicit 32k output cap plus an incomplete-response check that rejects truncated JSON; (2) server-side disconnect at ~1000s for very large or very slow requests - the client now fails fast with an actionable message instead of retrying a doomed request three times (benchmarks D/E succeeded on a 30k-budget retry). The practical context limit is therefore time-bound, not just token-bound.
+
 - Page references for SEC HTML filings point at FinSight's normalized PDF rendition (stable pagination of the exact filing text); the original SEC document is linked as `source_url`. Page numbers do not correspond to a paper original because SEC HTML filings have none.
 - The SubQ API does not publish context length metadata (`GET /models` returns ids only), so the budget is configurable and API-side limits are surfaced as recorded errors if exceeded. Observed: requests surviving ~970s completed, while requests near ~1030s were disconnected by the server - likely a ~1000s request timeout, so very large contexts may only be practical when the response is fast.
 - Event relationships are deterministic heuristics; causation is never asserted (low-confidence "possible_cause" only).

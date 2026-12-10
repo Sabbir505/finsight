@@ -46,6 +46,9 @@ def _headers() -> dict:
     }
 
 
+LONG_REQUEST_S = 120.0  # attempts longer than this are not retried on transport failure
+
+
 def call(
     prompt: str | None = None,
     *,
@@ -55,7 +58,14 @@ def call(
     timeout: float = 300.0,
     retries: int = 2,
 ) -> dict:
-    """Call the SubQ Responses API and return the raw JSON payload."""
+    """Call the SubQ Responses API and return the raw JSON payload.
+
+    Retry policy: retryable HTTP statuses and *fast* transport failures are
+    retried. A transport failure that happened after the request had already
+    been running for a long time is not retried - the server-side limit that
+    killed it will kill the retry too, so we fail fast with a message that
+    tells the operator to lower the context budget.
+    """
     payload: dict = {"model": config.SUBQ_MODEL}
     if instructions:
         payload["instructions"] = instructions
@@ -68,6 +78,7 @@ def call(
     last_error: Exception | None = None
     with httpx.Client(timeout=timeout) as client:
         for attempt in range(retries + 1):
+            attempt_start = time.time()
             try:
                 response = client.post(url, json=payload, headers=_headers())
                 if response.status_code in (429, 500, 502, 503, 504) and attempt < retries:
@@ -81,7 +92,15 @@ def call(
                 if exc.response.status_code < 500:
                     break
             except httpx.HTTPError as exc:
-                last_error = SavantError(f"SubQ request failed: {exc}")
+                elapsed = time.time() - attempt_start
+                kind = "timed out" if isinstance(exc, httpx.TimeoutException) else "connection dropped"
+                message = f"SubQ request {kind} after {elapsed:.0f}s: {exc}"
+                if elapsed > LONG_REQUEST_S:
+                    raise SavantError(
+                        message + " - the API appears to cut off very long requests "
+                        "(~1000s). Retry with a smaller context budget."
+                    ) from exc
+                last_error = SavantError(message)
             if attempt < retries:
                 time.sleep(2 * (attempt + 1))
     raise last_error or SavantError("SubQ request failed")
