@@ -30,11 +30,26 @@ export function Settings() {
   const [form, setForm] = useState<NewCompany>(EMPTY_COMPANY);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [pendingCompany, setPendingCompany] = useState<number | null>(null);
 
   useEffect(() => {
     api<SettingsData>("/settings").then(setSettings).catch(setError);
     api<{ status: string; database: string }>("/health").then(setHealth).catch(() => undefined);
   }, []);
+
+  // While SEC EDGAR loading runs in the background, refresh the company list
+  // until the new company reports documents (or give up quietly).
+  useEffect(() => {
+    if (pendingCompany === null) return;
+    const row = companies.find((c) => c.id === pendingCompany);
+    if (row && row.document_count > 0) {
+      setPendingCompany(null);
+      setNotice(`${row.ticker}: ${row.document_count} documents imported from SEC EDGAR`);
+      return;
+    }
+    const timer = setTimeout(() => refresh(), 4000);
+    return () => clearTimeout(timer);
+  }, [companies, pendingCompany, refresh]);
 
   async function addCompany(event: FormEvent) {
     event.preventDefault();
@@ -43,8 +58,14 @@ export function Settings() {
     setNotice("");
     setError(null);
     try {
-      await api("/companies", { method: "POST", body: JSON.stringify(form) });
-      setNotice(`${form.ticker.toUpperCase()} added`);
+      const created = await api<{ id: number; ticker: string }>("/companies", {
+        method: "POST",
+        body: JSON.stringify({ ...form, acquire: Boolean(form.cik.trim()) }),
+      });
+      setNotice(form.cik.trim()
+        ? `${created.ticker} added - importing filings from SEC EDGAR…`
+        : `${created.ticker} added (no CIK, so nothing was downloaded)`);
+      setPendingCompany(created.id);
       setForm(EMPTY_COMPANY);
       refresh();
     } catch (err) {

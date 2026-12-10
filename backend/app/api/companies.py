@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
 
 from .. import config, db
@@ -21,6 +22,24 @@ class CompanyIn(BaseModel):
     exchange: str | None = None
     industry: str | None = None
     description: str | None = None
+    acquire: bool = True  # download filings from SEC EDGAR when a CIK is known
+    max_years: int = 10
+
+
+def _load_in_background(company_id: int, max_years: int) -> None:
+    from ..services import company_loader
+    conn = db.connect()
+    try:
+        company_loader.load_company_filings(conn, company_id, max_years=max_years)
+    except Exception as exc:  # noqa: BLE001 - recorded on the company row's job
+        conn.execute(
+            "INSERT INTO ingestion_jobs(job_type, status, payload, error) VALUES "
+            "('company_load', 'failed', ?, ?)",
+            (json.dumps({"company_id": company_id}), str(exc)[:1000]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @router.get("/companies")
@@ -29,7 +48,8 @@ def list_companies(conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
 
 
 @router.post("/companies")
-def create_company(payload: CompanyIn, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+def create_company(payload: CompanyIn, background: BackgroundTasks,
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     company_id = db.seed_company(
         conn, name=payload.name.strip(), ticker=payload.ticker.strip().upper(),
         cik=(payload.cik or "").strip(), exchange=payload.exchange or "NASDAQ",
@@ -37,6 +57,9 @@ def create_company(payload: CompanyIn, conn: sqlite3.Connection = Depends(get_co
     )
     conn.commit()
     row = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+    if payload.acquire and (payload.cik or "").strip():
+        # Download and process the filings from the official SEC EDGAR source.
+        background.add_task(_load_in_background, company_id, max(1, min(payload.max_years, 20)))
     return row_to_dict(row)
 
 
