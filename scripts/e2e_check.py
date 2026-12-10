@@ -21,6 +21,7 @@ PAGES = [
     ("financials", "/financials"),
     ("compare", "/compare"),
     ("events", "/events"),
+    ("accountability", "/accountability"),
     ("investigations", "/investigations"),
     ("documents", "/documents"),
     ("document-viewer", "/documents/1?page=35"),

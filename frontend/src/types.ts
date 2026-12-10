@@ -266,3 +266,71 @@ export interface ManagementStatement {
   fiscal_year: number | null;
   document_title: string;
 }
+
+export interface ScorecardStatusCounts {
+  realized: number;
+  partially: number;
+  missed: number;
+  reversed: number;
+  not_evaluable: number;
+  pending: number;
+}
+
+export interface ScorecardCategory {
+  category: string;
+  total: number;
+  realized: number;
+  partially: number;
+  missed: number;
+  reversed: number;
+  not_evaluable: number;
+  hit_rate: number | null;
+  optimism_bias: number;
+}
+
+export interface CalibrationRow {
+  fiscal_year: number;
+  realized: number;
+  missed: number;
+  hit_rate: number;
+}
+
+export interface ManagementScorecard {
+  company: string | null;
+  total: number;
+  evaluable: number;
+  by_status: ScorecardStatusCounts;
+  by_category: ScorecardCategory[];
+  calibration: CalibrationRow[];
+}
+
+export interface RiskChangePair {
+  from_year: number;
+  to_year: number;
+  added: string[];
+  removed: string[];
+  counts: { added: number; removed: number; unchanged: number };
+}
+
+export interface WhatChangedDocument {
+  id: number;
+  title: string;
+  document_type: string;
+  fiscal_year: number | null;
+  publication_date: string | null;
+}
+
+export interface MetricChange {
+  metric: string;
+  latest_year: number;
+  latest_value: number;
+  previous_value: number | null;
+  change_pct: number | null;
+}
+
+export interface WhatChanged {
+  latest_document: WhatChangedDocument | null;
+  previous_document: WhatChangedDocument | null;
+  risk: { added: string[]; removed: string[] };
+  metrics: MetricChange[];
+}
