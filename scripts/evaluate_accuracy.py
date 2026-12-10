@@ -1178,6 +1178,7 @@ def write_section(key: str, body: str) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global OPEN_BOOK_BUDGET
     parser = argparse.ArgumentParser(description="FinSight accuracy evaluation harness")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--deterministic", action="store_true",
@@ -1191,7 +1192,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="maximum number of golden questions (applies after --category)")
     parser.add_argument("--category", action="append", choices=CATEGORIES, default=None,
                         help="only run this category (repeatable)")
+    parser.add_argument("--budget", type=int, default=None,
+                        help="open-book page budget in tokens (default: the built-in value)")
     args = parser.parse_args(argv)
+    if args.budget:
+        OPEN_BOOK_BUDGET = args.budget
 
     if not config.DB_PATH.exists():
         print(f"database not found: {config.DB_PATH}", file=sys.stderr)
